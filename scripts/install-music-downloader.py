@@ -84,14 +84,6 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
                 "                run: () => MusicDownloads.requestDownload(root.track)\n"
                 "            });\n"
                 "        }\n"
-                "        if (root.showDownload) {\n"
-                "            gTrack.push({\n"
-                '                icon: "download_for_offline",\n'
-                '                label: Translation.tr("Downloads"),\n'
-                '                badge: MusicDownloads.activeCount > 0 ? String(MusicDownloads.activeCount) : "",\n'
-                "                run: () => MusicDownloads.openPanel()\n"
-                "            });\n"
-                "        }\n"
                 "        if (MusicDownloads.isDownloading) {\n"
                 "            gTrack.push({\n"
                 '                icon: "cancel",\n'
@@ -144,12 +136,6 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
             (
                 '            g4.push({ icon: "bedtime", label: MusicStore.sleepAtTrackEnd ? Translation.tr("Keep playing after this track") : Translation.tr("Stop at the end of this track"), run: () => MusicStore.setSleepTimer(MusicStore.sleepAtTrackEnd ? 0 : -1) });\n',
                 '            g4.push({ icon: "bedtime", label: MusicStore.sleepAtTrackEnd ? Translation.tr("Keep playing after this track") : Translation.tr("Stop at the end of this track"), run: () => MusicStore.setSleepTimer(MusicStore.sleepAtTrackEnd ? 0 : -1) });\n'
-                "            g4.push({\n"
-                '                icon: "download_for_offline",\n'
-                '                label: Translation.tr("Downloads"),\n'
-                '                badge: MusicDownloads.activeCount > 0 ? String(MusicDownloads.activeCount) : "",\n'
-                "                run: () => MusicDownloads.openPanel()\n"
-                "            });\n"
                 "            if (MusicDownloads.isDownloading) {\n"
                 "                g4.push({\n"
                 '                    icon: "cancel",\n'
@@ -215,165 +201,6 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
         ],
     ),
     (
-        "apps/music/chrome/MusicRail.qml",
-        [
-            (
-                "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn)\n"
-                "        ? [\n"
-                '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '            { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
-                "        ]\n"
-                "        : [\n"
-                '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" }\n'
-                "        ]\n",
-                "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn)\n"
-                "        ? [\n"
-                '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '            { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },\n'
-                '            { id: "history", label: Translation.tr("History"), symbol: "history" }\n'
-                "        ]\n"
-                "        : [\n"
-                '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '            { id: "history", label: Translation.tr("History"), symbol: "history" }\n'
-                "        ]\n",
-            ),
-        ],
-    ),
-    (
-        "apps/music/chrome/MusicRailCompact.qml",
-        [
-            (
-                "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn)\n"
-                "        ? [\n"
-                '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '            { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
-                "        ]\n"
-                "        : [\n"
-                '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" }\n'
-                "        ]\n",
-                "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn)\n"
-                "        ? [\n"
-                '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '            { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },\n'
-                '            { id: "history", label: Translation.tr("History"), symbol: "history" }\n'
-                "        ]\n"
-                "        : [\n"
-                '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '            { id: "history", label: Translation.tr("History"), symbol: "history" }\n'
-                "        ]\n",
-            ),
-        ],
-    ),
-    (
-        "apps/music/chrome/MusicDock.qml",
-        [
-            (
-                "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn) ? [\n"
-                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
-                "    ] : [\n"
-                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '        { id: "signin", label: Translation.tr("Sign in"), symbol: "login", accent: true }\n'
-                "    ]\n",
-                "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn) ? [\n"
-                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },\n'
-                '        { id: "history", label: Translation.tr("History"), symbol: "history" }\n'
-                "    ] : [\n"
-                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '        { id: "history", label: Translation.tr("History"), symbol: "history" },\n'
-                '        { id: "signin", label: Translation.tr("Sign in"), symbol: "login", accent: true }\n'
-                "    ]\n",
-            ),
-        ],
-    ),
-    (
-        "apps/music/chrome/MusicDockNav.qml",
-        [
-            (
-                "    readonly property var allItems: (!MusicSources.online || MusicStore.signedIn) ? [\n"
-                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
-                "    ] : [\n"
-                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '        { id: "signin", label: Translation.tr("Sign in"), symbol: "login", accent: true }\n'
-                "    ]\n",
-                "    readonly property var allItems: (!MusicSources.online || MusicStore.signedIn) ? [\n"
-                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },\n'
-                '        { id: "history", label: Translation.tr("History"), symbol: "history" }\n'
-                "    ] : [\n"
-                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '        { id: "history", label: Translation.tr("History"), symbol: "history" },\n'
-                '        { id: "signin", label: Translation.tr("Sign in"), symbol: "login", accent: true }\n'
-                "    ]\n",
-            ),
-        ],
-    ),
-    (
-        "apps/music/chrome/MusicTopBarImmersive.qml",
-        [
-            (
-                "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn) ? [\n"
-                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
-                "    ] : [\n"
-                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
-                "    ]\n",
-                "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn) ? [\n"
-                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },\n'
-                '        { id: "history", label: Translation.tr("History"), symbol: "history" }\n'
-                "    ] : [\n"
-                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
-                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
-                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
-                '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },\n'
-                '        { id: "history", label: Translation.tr("History"), symbol: "history" }\n'
-                "    ]\n",
-            ),
-        ],
-    ),
-    (
         "apps/music/pages/LibraryPage.qml",
         [
             (
@@ -411,6 +238,7 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
                 '                    caption: Translation.tr("Your library")\n'
                 '                    title: Translation.tr("Library")\n'
                 "                    side: GridLayout {\n"
+                "                        id: libSideGrid\n"
                 "                        columns: width < 360 ? 1 : 2\n"
                 "                        columnSpacing: MusicStyle.gap\n"
                 "                        rowSpacing: MusicStyle.gap\n"
@@ -438,6 +266,18 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
                 "                            foreground: MusicStyle.colOnSecondaryContainer\n"
                 '                            onClicked: MusicNav.go("downloads")\n'
                 "                        }\n"
+                "                        MusicShortcutCard {\n"
+                "                            Layout.fillWidth: true\n"
+                "                            Layout.columnSpan: libSideGrid.columns\n"
+                "                            Layout.preferredWidth: 1\n"
+                '                            title: Translation.tr("History")\n'
+                '                            subtitle: Translation.tr("Played & downloaded")\n'
+                '                            symbol: "history"\n'
+                '                            shape: "Clover4Leaf"\n'
+                "                            fill: MusicStyle.colTertiaryContainer\n"
+                "                            foreground: MusicStyle.colOnTertiaryContainer\n"
+                '                            onClicked: MusicNav.go("history")\n'
+                "                        }\n"
                 "                    }\n"
                 "                    MusicButton {\n"
                 "                        visible: MusicStore.signedIn\n"
@@ -454,6 +294,13 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
                 '                            ? Translation.tr("Downloads (%1)").arg(MusicDownloads.activeCount)\n'
                 '                            : Translation.tr("Downloads")\n'
                 '                        onClicked: MusicNav.go("downloads")\n'
+                "                    }\n"
+                "                    MusicButton {\n"
+                "                        visible: libHero.narrow\n"
+                '                        kind: "tonal"\n'
+                '                        symbol: "history"\n'
+                '                        label: Translation.tr("History")\n'
+                '                        onClicked: MusicNav.go("history")\n'
                 "                    }\n"
                 "                }\n",
             ),
@@ -508,6 +355,7 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
                 '            caption: MusicSources.local ? Translation.tr("Local library") : MusicSources.name\n'
                 '            title: Translation.tr("Library")\n'
                 "            side: GridLayout {\n"
+                "                id: sourceLibSideGrid\n"
                 "                columns: width < 360 ? 1 : 2\n"
                 "                columnSpacing: MusicStyle.gap\n"
                 "                rowSpacing: MusicStyle.gap\n"
@@ -534,6 +382,18 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
                 "                    fill: MusicStyle.colSecondaryContainer\n"
                 "                    foreground: MusicStyle.colOnSecondaryContainer\n"
                 '                    onClicked: MusicNav.go("downloads")\n'
+                "                }\n"
+                "                MusicShortcutCard {\n"
+                "                    Layout.fillWidth: true\n"
+                "                    Layout.columnSpan: sourceLibSideGrid.columns\n"
+                "                    Layout.preferredWidth: 1\n"
+                '                    title: Translation.tr("History")\n'
+                '                    subtitle: Translation.tr("Played & downloaded")\n'
+                '                    symbol: "history"\n'
+                '                    shape: "Clover4Leaf"\n'
+                "                    fill: MusicStyle.colTertiaryContainer\n"
+                "                    foreground: MusicStyle.colOnTertiaryContainer\n"
+                '                    onClicked: MusicNav.go("history")\n'
                 "                }\n"
                 "            }\n"
                 "            MusicButton {\n"
@@ -562,6 +422,13 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
                 '                    ? Translation.tr("Downloads (%1)").arg(MusicDownloads.activeCount)\n'
                 '                    : Translation.tr("Downloads")\n'
                 '                onClicked: MusicNav.go("downloads")\n'
+                "            }\n"
+                "            MusicButton {\n"
+                "                visible: sourceLibHero.narrow\n"
+                '                kind: "tonal"\n'
+                '                symbol: "history"\n'
+                '                label: Translation.tr("History")\n'
+                '                onClicked: MusicNav.go("history")\n'
                 "            }\n"
                 "        }\n",
             ),

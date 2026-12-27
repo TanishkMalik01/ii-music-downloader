@@ -1,15 +1,15 @@
-# ii-music-downloader (`Music Downloader & History` v1.2.1)
+# ii-music-downloader (`Music Downloader & History` v1.2.2)
 
-`ii-p3drovfx` extension that adds direct downloads for songs, albums, and playlists inside **ii Music**, with a first-time setup dialog, persistent settings in the Settings app, download size estimation, free disk-space checks, a Library **Downloads** folder, and a unified **History** tab (Listening + Downloads).
+`ii-p3drovfx` extension that adds direct downloads for songs, albums, and playlists inside **ii Music**, with a first-time setup dialog, persistent settings in Preferences, download size estimation, free disk-space checks, and **Downloads** / **History** cards inside **Library**.
 
 ## Features
 
-- **Single song downloads:** Adds **Download song** (plus **Downloads** and **Cancel download** while active) to both the bottom player overflow menu (`⋮`) and the Now Playing / track menus.
+- **Single song downloads:** Adds **Download song** (and **Cancel download** while active) to the bottom player overflow menu (`⋮`), track menus, and the Now Playing overflow menu.
 - **Album & playlist downloads:** Adds **Download album** / **Download playlist** to collection right-click menus (online YouTube Music items only).
-- **Unified History tab:** Adds a **History** tab across all navigation layouts (`MusicRail`, `MusicRailCompact`, `MusicDock`, `MusicDockNav`, `MusicTopBarImmersive`) opening `HistoryPage.qml` with:
+- **History inside Library:** Adds a **History** card in **Library** (online and local/server sources, plus a narrow-width button below `640px`) opening `HistoryPage.qml` with:
   - **Listening:** Online YouTube Music account history (`op: "page", section: "history"`) or local/server history (`MusicCatalogIndex.history()`) with **Play**, **Shuffle**, and **Add to queue**.
   - **Downloads:** Active download progress, queued jobs, and persistent download history with **Open Downloads**, **Open folder**, and **Clear history**.
-- **Downloads queue & history dialog:** Adds a **Downloads** manager dialog showing active download progress, queued jobs, and persistent download history (`done`, `skipped`, `partial`, `cancelled`, `failed`) with **Open folder** and **Clear history** actions.
+- **Downloads queue & history dialog:** Adds a **Downloads** manager dialog (opened from **Library → Downloads**, **History**, or **Preferences → Downloads**) showing active download progress, queued jobs, and persistent download history (`done`, `skipped`, `partial`, `cancelled`, `failed`) with **Open folder** and **Clear history** actions.
 - **Library Downloads folder:** Adds a dedicated **Downloads** shortcut card in **Library** (online and local/server sources, plus a narrow-width action button) opening a browsable offline page for downloaded subfolders and tracks with metadata/cover hydration, **Play all** / **Shuffle**, video playback via `xdg-open`, active progress banner, and automatic refresh.
 - **First-time setup dialog:** Prompts on your first download for:
   - Download mode: **Audio only** or **Video (MP4)**
@@ -62,11 +62,6 @@
   - `apps/music/chrome/MusicPlayerBar.qml`
   - `apps/music/overlays/MusicMenu.qml`
   - `apps/music/chrome/MusicShell.qml`
-  - `apps/music/chrome/MusicRail.qml`
-  - `apps/music/chrome/MusicRailCompact.qml`
-  - `apps/music/chrome/MusicDock.qml`
-  - `apps/music/chrome/MusicDockNav.qml`
-  - `apps/music/chrome/MusicTopBarImmersive.qml`
   - `apps/music/pages/LibraryPage.qml`
   - `apps/music/pages/SourceLibraryView.qml`
   - `apps/music/pages/PreferencesPage.qml`
