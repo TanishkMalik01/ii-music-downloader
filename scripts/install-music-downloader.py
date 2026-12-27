@@ -27,6 +27,7 @@ COPIED_FILES = [
     ("integrations/music/MusicDownloadDialog.qml", "apps/music/overlays/MusicDownloadDialog.qml", False),
     ("integrations/music/MusicDownloadsDialog.qml", "apps/music/overlays/MusicDownloadsDialog.qml", False),
     ("integrations/music/DownloadsPage.qml", "apps/music/pages/DownloadsPage.qml", False),
+    ("integrations/music/HistoryPage.qml", "apps/music/pages/HistoryPage.qml", False),
     ("scripts/download_music.py", "scripts/ytmusic/download_music.py", True),
     ("scripts/disk_space.py", "scripts/ytmusic/disk_space.py", True),
     ("scripts/list_downloads.py", "scripts/ytmusic/list_downloads.py", True),
@@ -47,7 +48,8 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
             (
                 "LikedPage 1.0 pages/LikedPage.qml\n",
                 "LikedPage 1.0 pages/LikedPage.qml\n"
-                "DownloadsPage 1.0 pages/DownloadsPage.qml\n",
+                "DownloadsPage 1.0 pages/DownloadsPage.qml\n"
+                "HistoryPage 1.0 pages/HistoryPage.qml\n",
             ),
             (
                 "MusicDialog 1.0 overlays/MusicDialog.qml\n",
@@ -162,12 +164,14 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
         [
             (
                 '        library: "LibraryPage", liked: "LikedPage",\n',
-                '        library: "LibraryPage", liked: "LikedPage", downloads: "DownloadsPage",\n',
+                '        library: "LibraryPage", liked: "LikedPage", downloads: "DownloadsPage",\n'
+                '        history: "HistoryPage",\n',
             ),
             (
                 '        case "liked": return Translation.tr("Liked songs");\n',
                 '        case "liked": return Translation.tr("Liked songs");\n'
-                '        case "downloads": return Translation.tr("Downloads");\n',
+                '        case "downloads": return Translation.tr("Downloads");\n'
+                '        case "history": return Translation.tr("History");\n',
             ),
             (
                 "    MusicDialog {\n"
@@ -205,6 +209,165 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
                 "            function onPanelRequested() { downloadsDialog.show(); }\n"
                 "        }\n"
                 "    }\n",
+            ),
+        ],
+    ),
+    (
+        "apps/music/chrome/MusicRail.qml",
+        [
+            (
+                "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn)\n"
+                "        ? [\n"
+                '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '            { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
+                "        ]\n"
+                "        : [\n"
+                '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" }\n'
+                "        ]\n",
+                "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn)\n"
+                "        ? [\n"
+                '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '            { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },\n'
+                '            { id: "history", label: Translation.tr("History"), symbol: "history" }\n'
+                "        ]\n"
+                "        : [\n"
+                '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '            { id: "history", label: Translation.tr("History"), symbol: "history" }\n'
+                "        ]\n",
+            ),
+        ],
+    ),
+    (
+        "apps/music/chrome/MusicRailCompact.qml",
+        [
+            (
+                "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn)\n"
+                "        ? [\n"
+                '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '            { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
+                "        ]\n"
+                "        : [\n"
+                '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" }\n'
+                "        ]\n",
+                "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn)\n"
+                "        ? [\n"
+                '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '            { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },\n'
+                '            { id: "history", label: Translation.tr("History"), symbol: "history" }\n'
+                "        ]\n"
+                "        : [\n"
+                '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '            { id: "history", label: Translation.tr("History"), symbol: "history" }\n'
+                "        ]\n",
+            ),
+        ],
+    ),
+    (
+        "apps/music/chrome/MusicDock.qml",
+        [
+            (
+                "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn) ? [\n"
+                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
+                "    ] : [\n"
+                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '        { id: "signin", label: Translation.tr("Sign in"), symbol: "login", accent: true }\n'
+                "    ]\n",
+                "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn) ? [\n"
+                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },\n'
+                '        { id: "history", label: Translation.tr("History"), symbol: "history" }\n'
+                "    ] : [\n"
+                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '        { id: "history", label: Translation.tr("History"), symbol: "history" },\n'
+                '        { id: "signin", label: Translation.tr("Sign in"), symbol: "login", accent: true }\n'
+                "    ]\n",
+            ),
+        ],
+    ),
+    (
+        "apps/music/chrome/MusicDockNav.qml",
+        [
+            (
+                "    readonly property var allItems: (!MusicSources.online || MusicStore.signedIn) ? [\n"
+                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
+                "    ] : [\n"
+                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '        { id: "signin", label: Translation.tr("Sign in"), symbol: "login", accent: true }\n'
+                "    ]\n",
+                "    readonly property var allItems: (!MusicSources.online || MusicStore.signedIn) ? [\n"
+                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },\n'
+                '        { id: "history", label: Translation.tr("History"), symbol: "history" }\n'
+                "    ] : [\n"
+                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '        { id: "history", label: Translation.tr("History"), symbol: "history" },\n'
+                '        { id: "signin", label: Translation.tr("Sign in"), symbol: "login", accent: true }\n'
+                "    ]\n",
+            ),
+        ],
+    ),
+    (
+        "apps/music/chrome/MusicTopBarImmersive.qml",
+        [
+            (
+                "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn) ? [\n"
+                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
+                "    ] : [\n"
+                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
+                "    ]\n",
+                "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn) ? [\n"
+                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },\n'
+                '        { id: "history", label: Translation.tr("History"), symbol: "history" }\n'
+                "    ] : [\n"
+                '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+                '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+                '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+                '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },\n'
+                '        { id: "history", label: Translation.tr("History"), symbol: "history" }\n'
+                "    ]\n",
             ),
         ],
     ),

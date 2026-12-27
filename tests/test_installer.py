@@ -78,6 +78,83 @@ def make_clean_fixture(base: Path) -> dict[str, bytes]:
             "    }\n"
             "}\n"
         ),
+        "apps/music/chrome/MusicRail.qml": (
+            "Rectangle {\n"
+            "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn)\n"
+            "        ? [\n"
+            '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+            '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+            '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+            '            { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
+            "        ]\n"
+            "        : [\n"
+            '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+            '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+            '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" }\n'
+            "        ]\n"
+            "}\n"
+        ),
+        "apps/music/chrome/MusicRailCompact.qml": (
+            "Rectangle {\n"
+            "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn)\n"
+            "        ? [\n"
+            '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+            '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+            '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+            '            { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
+            "        ]\n"
+            "        : [\n"
+            '            { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+            '            { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+            '            { id: "library", label: Translation.tr("Library"), symbol: "library_music" }\n'
+            "        ]\n"
+            "}\n"
+        ),
+        "apps/music/chrome/MusicDock.qml": (
+            "ColumnLayout {\n"
+            "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn) ? [\n"
+            '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+            '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+            '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+            '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
+            "    ] : [\n"
+            '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+            '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+            '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+            '        { id: "signin", label: Translation.tr("Sign in"), symbol: "login", accent: true }\n'
+            "    ]\n"
+            "}\n"
+        ),
+        "apps/music/chrome/MusicDockNav.qml": (
+            "RowLayout {\n"
+            "    readonly property var allItems: (!MusicSources.online || MusicStore.signedIn) ? [\n"
+            '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+            '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+            '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+            '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
+            "    ] : [\n"
+            '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+            '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+            '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+            '        { id: "signin", label: Translation.tr("Sign in"), symbol: "login", accent: true }\n'
+            "    ]\n"
+            "}\n"
+        ),
+        "apps/music/chrome/MusicTopBarImmersive.qml": (
+            "Item {\n"
+            "    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn) ? [\n"
+            '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+            '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+            '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+            '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
+            "    ] : [\n"
+            '        { id: "home", label: Translation.tr("Home"), symbol: "home" },\n'
+            '        { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },\n'
+            '        { id: "library", label: Translation.tr("Library"), symbol: "library_music" },\n'
+            '        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }\n'
+            "    ]\n"
+            "}\n"
+        ),
         "apps/music/pages/LibraryPage.qml": (
             "Item {\n"
             "                MusicHero {\n"
@@ -215,6 +292,7 @@ class InstallerTest(unittest.TestCase):
             self.assertTrue((ii_dir / "apps/music/overlays/MusicDownloadDialog.qml").is_file())
             self.assertTrue((ii_dir / "apps/music/overlays/MusicDownloadsDialog.qml").is_file())
             self.assertTrue((ii_dir / "apps/music/pages/DownloadsPage.qml").is_file())
+            self.assertTrue((ii_dir / "apps/music/pages/HistoryPage.qml").is_file())
             self.assertTrue(os.access(ii_dir / "scripts/ytmusic/download_music.py", os.X_OK))
             self.assertTrue(os.access(ii_dir / "scripts/ytmusic/disk_space.py", os.X_OK))
             self.assertTrue(os.access(ii_dir / "scripts/ytmusic/list_downloads.py", os.X_OK))
@@ -233,6 +311,7 @@ class InstallerTest(unittest.TestCase):
             self.assertFalse((ii_dir / "apps/music/MusicDownloads.qml").exists())
             self.assertFalse((ii_dir / "apps/music/overlays/MusicDownloadsDialog.qml").exists())
             self.assertFalse((ii_dir / "apps/music/pages/DownloadsPage.qml").exists())
+            self.assertFalse((ii_dir / "apps/music/pages/HistoryPage.qml").exists())
             self.assertFalse((ii_dir / "scripts/ytmusic/download_music.py").exists())
             self.assertFalse((ii_dir / "scripts/ytmusic/list_downloads.py").exists())
             for rel, expected in originals.items():

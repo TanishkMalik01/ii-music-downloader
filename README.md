@@ -1,12 +1,15 @@
-# ii-music-downloader
+# ii-music-downloader (`Music Downloader & History` v1.2.0)
 
-`ii-p3drovfx` extension that adds direct downloads for songs, albums, and playlists inside **ii Music**, with a first-time setup dialog, persistent settings in the Settings app, download size estimation, and free disk-space checks.
+`ii-p3drovfx` extension that adds direct downloads for songs, albums, and playlists inside **ii Music**, with a first-time setup dialog, persistent settings in the Settings app, download size estimation, free disk-space checks, a Library **Downloads** folder, and a unified **History** tab (Listening + Downloads).
 
 ## Features
 
 - **Single song downloads:** Adds **Download song** (plus **Downloads** and **Cancel download** while active) to both the bottom player overflow menu (`⋮`) and the Now Playing / track menus.
 - **Album & playlist downloads:** Adds **Download album** / **Download playlist** to collection right-click menus (online YouTube Music items only).
-- **Downloads queue & history:** Adds a **Downloads** manager dialog showing active download progress, queued jobs, and persistent download history (`done`, `skipped`, `partial`, `cancelled`, `failed`) with **Open folder** and **Clear history** actions.
+- **Unified History tab:** Adds a **History** tab across all navigation layouts (`MusicRail`, `MusicRailCompact`, `MusicDock`, `MusicDockNav`, `MusicTopBarImmersive`) opening `HistoryPage.qml` with:
+  - **Listening:** Online YouTube Music account history (`op: "page", section: "history"`) or local/server history (`MusicCatalogIndex.history()`) with **Play**, **Shuffle**, and **Add to queue**.
+  - **Downloads:** Active download progress, queued jobs, and persistent download history with **Open Downloads**, **Open folder**, and **Clear history**.
+- **Downloads queue & history dialog:** Adds a **Downloads** manager dialog showing active download progress, queued jobs, and persistent download history (`done`, `skipped`, `partial`, `cancelled`, `failed`) with **Open folder** and **Clear history** actions.
 - **Library Downloads folder:** Adds a dedicated **Downloads** shortcut card in **Library** (online and local/server sources, plus a narrow-width action button) opening a browsable offline page for downloaded subfolders and tracks with metadata/cover hydration, **Play all** / **Shuffle**, video playback via `xdg-open`, active progress banner, and automatic refresh.
 - **First-time setup dialog:** Prompts on your first download for:
   - Download mode: **Audio only** or **Video (MP4)**
@@ -21,7 +24,7 @@
   - Blocks downloads when disk space is insufficient and prompts when remaining free space would drop below `200 MB`
   - Reports estimated size + free space on start and exact saved byte total on completion
   - Stops batch downloads gracefully if disk space drops below `10 MB` (`no_space` protection)
-- **Settings integration:** Change any preference anytime under **Settings → Hyprland → Extensions → Music Downloader → Configure**. Toggle off **Skip first-time setup prompt** to re-prompt on the next download.
+- **Settings integration:** Change any preference anytime under **Settings → Hyprland → Extensions → Music Downloader & History → Configure**. Toggle off **Skip first-time setup prompt** to re-prompt on the next download.
 
 ## Requirements
 
@@ -31,8 +34,8 @@
 ## Install
 
 1. Open **Settings → Hyprland → Extensions** in `ii-p3drovfx`.
-2. Find **Music Downloader** under **Discover** (or paste `https://github.com/TanishkMalik01/ii-music-downloader`) and click **Install**.
-3. Turn **Music Downloader** **On**.
+2. Find **Music Downloader & History** under **Discover** (or paste `https://github.com/TanishkMalik01/ii-music-downloader`) and click **Install**.
+3. Turn **Music Downloader & History** **On**.
 4. Open **Configure** and click **Install into ii Music**.
 5. Restart **ii Music** if it was already open.
 
@@ -47,6 +50,7 @@
   - `apps/music/overlays/MusicDownloadDialog.qml`
   - `apps/music/overlays/MusicDownloadsDialog.qml`
   - `apps/music/pages/DownloadsPage.qml`
+  - `apps/music/pages/HistoryPage.qml`
   - `scripts/ytmusic/download_music.py`
   - `scripts/ytmusic/disk_space.py`
   - `scripts/ytmusic/list_downloads.py`
@@ -56,6 +60,11 @@
   - `apps/music/chrome/MusicPlayerBar.qml`
   - `apps/music/overlays/MusicMenu.qml`
   - `apps/music/chrome/MusicShell.qml`
+  - `apps/music/chrome/MusicRail.qml`
+  - `apps/music/chrome/MusicRailCompact.qml`
+  - `apps/music/chrome/MusicDock.qml`
+  - `apps/music/chrome/MusicDockNav.qml`
+  - `apps/music/chrome/MusicTopBarImmersive.qml`
   - `apps/music/pages/LibraryPage.qml`
   - `apps/music/pages/SourceLibraryView.qml`
   - `apps/music/MusicStore.qml`
