@@ -1,0 +1,13 @@
+{
+  "api": 1,
+  "id": "music-downloader",
+  "name": "Music Downloader",
+  "description": "Download songs, albums, and playlists from ii Music with format, quality, folder, tagging, and disk-space checks",
+  "version": "1.0.0",
+  "author": "TanishkMalik01",
+  "icon": "download",
+  "service": "Service.qml",
+  "config": "MusicDownloaderConfig.qml",
+  "settings": "MusicDownloaderSettings.qml",
+  "cleanup": ["python3", "scripts/install-music-downloader.py", "--remove"]
+}

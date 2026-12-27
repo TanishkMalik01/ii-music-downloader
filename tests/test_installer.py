@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Tests for scripts/install-music-downloader.py against isolated copies of ii files."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+EXT_ROOT = Path(__file__).resolve().parents[1]
+INSTALLER = EXT_ROOT / "scripts" / "install-music-downloader.py"
+MANIFEST = EXT_ROOT / "extension.json"
+
+
+def run_installer(ii_dir: Path, state_dir: Path, *flags: str) -> tuple[int, dict]:
+    proc = subprocess.run(
+        [sys.executable, str(INSTALLER), "--ii-dir", str(ii_dir), "--state-dir", str(state_dir), *flags],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.returncode, json.loads(proc.stdout)
+
+
+def make_clean_fixture(base: Path) -> dict[str, bytes]:
+    """Build a minimal ii tree from real upstream files if available via /tmp/up_*."""
+    mapping = {
+        "apps/music/qmldir": (
+            "module qs.music\n"
+            "singleton MusicCatalogIndex 1.0 MusicCatalogIndex.qml\n"
+            "MusicDialog 1.0 overlays/MusicDialog.qml\n"
+        ),
+        "apps/music/chrome/MusicPlayerOverflowMenu.qml": (
+            "QtObject {\n"
+            "    property bool showStop: true\n"
+            "    readonly property bool canLike: true\n"
+            '        && (root.playingSourceKind !== "online" || !!MusicStore.caps?.like)\n'
+            "    function popupFrom(target) {\n"
+            "        if (root.showModes) {\n"
+            "        }\n"
+            "    }\n"
+            "}\n"
+        ),
+        "apps/music/chrome/MusicPlayerBar.qml": (
+            "Rectangle {\n"
+            "    readonly property bool moreShown: !root.modesShown || !root.sliderShown || root.sourceDiffers\n"
+            "}\n"
+        ),
+        "apps/music/overlays/MusicMenu.qml": (
+            "Item {\n"
+            "    function buildGroups(s) {\n"
+            '            g1.push({ icon: "open_in_new", label: Translation.tr("Open"), run: () => MusicStore.activate(it, null, 0, it.title) });\n'
+            "    }\n"
+            "}\n"
+        ),
+        "apps/music/chrome/MusicShell.qml": (
+            "Rectangle {\n"
+            "    MusicDialog {\n"
+            "        id: dialog\n"
+            "        Connections {\n"
+            "            target: MusicStore\n"
+            "            function onDialogRequested(spec) { dialog.show(spec); }\n"
+            "        }\n"
+            "    }\n"
+            "}\n"
+        ),
+        "apps/music/MusicStore.qml": (
+            "Singleton {\n"
+            "    function shutdown(): void {\n"
+            "        release();\n"
+            "        backend.shutdown();\n"
+            "    }\n"
+            "}\n"
+        ),
+        "scripts/ytmusic/worker": (
+            "#!/usr/bin/env bash\n"
+            '[[ ${1:-} != --audio* && ${1:-} != --clip ]] || export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=384 --max-semi-space-size=4}"\n'
+            'exec "$python" "$base/backend.py" "$@"\n'
+        ),
+        "apps/music.qml": "Scope {}\n",
+    }
+    originals: dict[str, bytes] = {}
+    for rel, content in mapping.items():
+        p = base / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        raw = content.encode("utf-8")
+        p.write_bytes(raw)
+        if rel == "scripts/ytmusic/worker":
+            os.chmod(p, 0o755)
+        originals[rel] = raw
+    return originals
+
+
+class InstallerTest(unittest.TestCase):
+    def test_manifest_contract(self) -> None:
+        data = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        self.assertEqual(data["api"], 1)
+        self.assertEqual(data["id"], "music-downloader")
+        for key in ("service", "config", "settings"):
+            self.assertTrue((EXT_ROOT / data[key]).is_file(), f"missing {key}")
+        self.assertIsInstance(data["cleanup"], list)
+
+    def test_apply_idempotent_autoload_and_remove(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ii_dir = root / "ii"
+            state_dir = root / "state"
+            originals = make_clean_fixture(ii_dir)
+
+            rc, st = run_installer(ii_dir, state_dir, "--status-json")
+            self.assertEqual(rc, 0)
+            self.assertFalse(st["installed"])
+            self.assertTrue(st["compatible"])
+
+            # Autoload before user enables/installs is a no-op.
+            rc, au = run_installer(ii_dir, state_dir, "--autoload")
+            self.assertEqual(rc, 0)
+            self.assertEqual(au["action"], "noop")
+            self.assertFalse((ii_dir / "apps/music/MusicDownloads.qml").exists())
+
+            # Apply hooks.
+            rc, ap = run_installer(ii_dir, state_dir, "--apply")
+            self.assertEqual(rc, 0, ap)
+            self.assertTrue(ap["installed"])
+            self.assertTrue(ap["enabled"])
+            self.assertFalse(ap["needsUpdate"])
+            self.assertTrue((ii_dir / "apps/music/MusicDownloads.qml").is_file())
+            self.assertTrue((ii_dir / "apps/music/overlays/MusicDownloadDialog.qml").is_file())
+            self.assertTrue(os.access(ii_dir / "scripts/ytmusic/download_music.py", os.X_OK))
+            self.assertTrue(os.access(ii_dir / "scripts/ytmusic/disk_space.py", os.X_OK))
+
+            # Second apply is idempotent (no duplicate insertions).
+            first_qmldir = (ii_dir / "apps/music/qmldir").read_text(encoding="utf-8")
+            rc, ap2 = run_installer(ii_dir, state_dir, "--apply")
+            self.assertEqual(rc, 0, ap2)
+            self.assertEqual((ii_dir / "apps/music/qmldir").read_text(encoding="utf-8"), first_qmldir)
+
+            # Remove reverses every single modified file byte-for-byte.
+            rc, rm = run_installer(ii_dir, state_dir, "--remove")
+            self.assertEqual(rc, 0, rm)
+            self.assertFalse(rm["installed"])
+            self.assertFalse(rm["enabled"])
+            self.assertFalse((ii_dir / "apps/music/MusicDownloads.qml").exists())
+            self.assertFalse((ii_dir / "scripts/ytmusic/download_music.py").exists())
+            for rel, expected in originals.items():
+                self.assertEqual((ii_dir / rel).read_bytes(), expected, f"mismatch after remove: {rel}")
+
+    def test_conflict_rolls_back_without_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ii_dir = root / "ii"
+            state_dir = root / "state"
+            originals = make_clean_fixture(ii_dir)
+            (ii_dir / "apps/music/MusicStore.qml").write_text("Singleton {}\n", encoding="utf-8")
+            rc, ap = run_installer(ii_dir, state_dir, "--apply")
+            self.assertEqual(rc, 1)
+            self.assertEqual(ap["status"], "error")
+            self.assertFalse((ii_dir / "apps/music/MusicDownloads.qml").exists())
+            self.assertEqual((ii_dir / "apps/music/qmldir").read_bytes(), originals["apps/music/qmldir"])
+
+
+if __name__ == "__main__":
+    unittest.main()
