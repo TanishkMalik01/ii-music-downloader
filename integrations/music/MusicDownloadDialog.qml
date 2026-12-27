@@ -299,14 +299,14 @@ Item {
                         spacing: MusicStyle.gapSmall
                         MusicChip {
                             exclusiveRole: true
-                            symbol: "audiotrack"
+                            symbol: root.mediaType === "audio" ? "check" : "audiotrack"
                             label: Translation.tr("Audio only")
                             selected: root.mediaType === "audio"
                             onClicked: root.mediaType = "audio"
                         }
                         MusicChip {
                             exclusiveRole: true
-                            symbol: "movie"
+                            symbol: root.mediaType === "video" ? "check" : "movie"
                             label: Translation.tr("Video (MP4)")
                             selected: root.mediaType === "video"
                             onClicked: root.mediaType = "video"
@@ -432,14 +432,14 @@ Item {
                         spacing: MusicStyle.gapSmall
                         MusicChip {
                             exclusiveRole: true
-                            symbol: "create_new_folder"
+                            symbol: root.organization === "subfolder" ? "check" : "create_new_folder"
                             label: Translation.tr("Subfolder per collection")
                             selected: root.organization === "subfolder"
                             onClicked: root.organization = "subfolder"
                         }
                         MusicChip {
                             exclusiveRole: true
-                            symbol: "folder"
+                            symbol: root.organization === "flat" ? "check" : "folder"
                             label: Translation.tr("Flat folder")
                             selected: root.organization === "flat"
                             onClicked: root.organization = "flat"
@@ -462,19 +462,19 @@ Item {
                         Layout.fillWidth: true
                         spacing: MusicStyle.gapSmall
                         MusicChip {
-                            symbol: "data_object"
+                            symbol: root.embedMetadata ? "check" : "data_object"
                             label: Translation.tr("Embed metadata")
                             selected: root.embedMetadata
                             onClicked: root.embedMetadata = !root.embedMetadata
                         }
                         MusicChip {
-                            symbol: "image"
+                            symbol: root.embedCoverArt ? "check" : "image"
                             label: Translation.tr("Embed cover art")
                             selected: root.embedCoverArt
                             onClicked: root.embedCoverArt = !root.embedCoverArt
                         }
                         MusicChip {
-                            symbol: "queue_music"
+                            symbol: root.writeM3u ? "check" : "queue_music"
                             label: Translation.tr("Create .m3u")
                             selected: root.writeM3u
                             onClicked: root.writeM3u = !root.writeM3u
