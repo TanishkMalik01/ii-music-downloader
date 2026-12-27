@@ -275,7 +275,7 @@ Item {
 
                 MusicText {
                     Layout.fillWidth: true
-                    text: Translation.tr("Pick your default format, folder, and tags. You can change these anytime in Settings → Hyprland → Extensions → Music Downloader.")
+                    text: Translation.tr("Pick your default format, folder, and tags. You can change these anytime in Preferences → Downloads.")
                     wrapMode: Text.Wrap
                     color: MusicStyle.colSubtext
                     font.pixelSize: MusicStyle.dialogBodySize

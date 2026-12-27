@@ -3,7 +3,7 @@
   "id": "music-downloader",
   "name": "Music Downloader & History",
   "description": "Download songs, albums, and playlists from ii Music with format, quality, folder, tagging, disk-space checks, a Library Downloads folder, and a History tab",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "author": "TanishkMalik01",
   "icon": "download",
   "service": "Service.qml",

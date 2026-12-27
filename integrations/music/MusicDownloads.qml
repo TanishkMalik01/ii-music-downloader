@@ -237,6 +237,36 @@ Singleton {
             configDirProc.running = true;
     }
 
+    function setPreference(key: string, value): void {
+        const next = root.currentPrefs();
+        switch (key) {
+        case "configured":
+        case "writeM3u":
+        case "embedMetadata":
+        case "embedCoverArt":
+            next[key] = Boolean(value);
+            break;
+        case "path":
+            next.path = String(value || "").trim() || root.defaultPath;
+            break;
+        case "mediaType":
+            next.mediaType = value === "video" ? "video" : "audio";
+            break;
+        case "audioFormat":
+            next.audioFormat = ["mp3", "m4a", "opus", "ogg", "flac", "best"].includes(value) ? value : "mp3";
+            break;
+        case "audioBitrate":
+            next.audioBitrate = [0, 128, 192, 320].includes(Number(value)) ? Number(value) : 320;
+            break;
+        case "organization":
+            next.organization = value === "flat" ? "flat" : "subfolder";
+            break;
+        default:
+            return;
+        }
+        root.savePreferences(next);
+    }
+
     function isOnlineVideoId(id): bool {
         const s = String(id || "").trim();
         return /^[A-Za-z0-9_-]{11}$/.test(s);

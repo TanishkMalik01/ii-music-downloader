@@ -228,6 +228,17 @@ def make_clean_fixture(base: Path) -> dict[str, bytes]:
             "        }\n"
             "}\n"
         ),
+        "apps/music/pages/PreferencesPage.qml": (
+            "MusicPage {\n"
+            "    readonly property var tabs: [\n"
+            '        { id: "audio", label: Translation.tr("Audio"), symbol: "graphic_eq" },\n'
+            '        { id: "sources", label: Translation.tr("Sources and account"), symbol: "dns" },\n'
+            "    ]\n"
+            "                }\n"
+            "            }\n"
+            "            MusicStatusRow {\n"
+            "}\n"
+        ),
         "apps/music/MusicStore.qml": (
             "Singleton {\n"
             "    function shutdown(): void {\n"
@@ -292,6 +303,7 @@ class InstallerTest(unittest.TestCase):
             self.assertTrue((ii_dir / "apps/music/overlays/MusicDownloadDialog.qml").is_file())
             self.assertTrue((ii_dir / "apps/music/overlays/MusicDownloadsDialog.qml").is_file())
             self.assertTrue((ii_dir / "apps/music/pages/DownloadsPage.qml").is_file())
+            self.assertTrue((ii_dir / "apps/music/pages/DownloadsPrefsPane.qml").is_file())
             self.assertTrue((ii_dir / "apps/music/pages/HistoryPage.qml").is_file())
             self.assertTrue(os.access(ii_dir / "scripts/ytmusic/download_music.py", os.X_OK))
             self.assertTrue(os.access(ii_dir / "scripts/ytmusic/disk_space.py", os.X_OK))
@@ -311,6 +323,7 @@ class InstallerTest(unittest.TestCase):
             self.assertFalse((ii_dir / "apps/music/MusicDownloads.qml").exists())
             self.assertFalse((ii_dir / "apps/music/overlays/MusicDownloadsDialog.qml").exists())
             self.assertFalse((ii_dir / "apps/music/pages/DownloadsPage.qml").exists())
+            self.assertFalse((ii_dir / "apps/music/pages/DownloadsPrefsPane.qml").exists())
             self.assertFalse((ii_dir / "apps/music/pages/HistoryPage.qml").exists())
             self.assertFalse((ii_dir / "scripts/ytmusic/download_music.py").exists())
             self.assertFalse((ii_dir / "scripts/ytmusic/list_downloads.py").exists())

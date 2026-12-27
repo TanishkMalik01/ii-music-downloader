@@ -454,6 +454,13 @@ MusicPage {
                 label: Translation.tr("Refresh")
                 onClicked: root.reload()
             }
+            MusicIconButton {
+                kind: "tonal"
+                size: MusicStyle.heroActionSize
+                symbol: "tune"
+                label: Translation.tr("Download settings")
+                onClicked: MusicNav.go("preferences", { tab: "downloads" })
+            }
         }
 
         // Active download progress banner

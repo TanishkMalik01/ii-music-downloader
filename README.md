@@ -1,4 +1,4 @@
-# ii-music-downloader (`Music Downloader & History` v1.2.0)
+# ii-music-downloader (`Music Downloader & History` v1.2.1)
 
 `ii-p3drovfx` extension that adds direct downloads for songs, albums, and playlists inside **ii Music**, with a first-time setup dialog, persistent settings in the Settings app, download size estimation, free disk-space checks, a Library **Downloads** folder, and a unified **History** tab (Listening + Downloads).
 
@@ -24,7 +24,8 @@
   - Blocks downloads when disk space is insufficient and prompts when remaining free space would drop below `200 MB`
   - Reports estimated size + free space on start and exact saved byte total on completion
   - Stops batch downloads gracefully if disk space drops below `10 MB` (`no_space` protection)
-- **Settings integration:** Change any preference anytime under **Settings → Hyprland → Extensions → Music Downloader & History → Configure**. Toggle off **Skip first-time setup prompt** to re-prompt on the next download.
+- **Preferences → Downloads tab:** Adds a **Downloads** tab inside `ii Music → Preferences` (`DownloadsPrefsPane.qml`) with every option from the first-time setup dialog (mode, format, bitrate, download folder with picker & free-space readout, subfolder/flat layout, embed metadata, embed cover art, `.m3u`, and skip-prompt toggle). Every change persists immediately and applies to the next download.
+- **Settings integration:** Change any preference anytime under **ii Music → Preferences → Downloads** or **Settings → Hyprland → Extensions → Music Downloader & History → Configure**. Toggle off **Skip first-time setup prompt** to re-prompt on the next download.
 
 ## Requirements
 
@@ -50,6 +51,7 @@
   - `apps/music/overlays/MusicDownloadDialog.qml`
   - `apps/music/overlays/MusicDownloadsDialog.qml`
   - `apps/music/pages/DownloadsPage.qml`
+  - `apps/music/pages/DownloadsPrefsPane.qml`
   - `apps/music/pages/HistoryPage.qml`
   - `scripts/ytmusic/download_music.py`
   - `scripts/ytmusic/disk_space.py`
@@ -67,6 +69,7 @@
   - `apps/music/chrome/MusicTopBarImmersive.qml`
   - `apps/music/pages/LibraryPage.qml`
   - `apps/music/pages/SourceLibraryView.qml`
+  - `apps/music/pages/PreferencesPage.qml`
   - `apps/music/MusicStore.qml`
   - `scripts/ytmusic/worker` (`--download` mode with `9>&-` lock fd cleanup)
 

@@ -27,6 +27,7 @@ COPIED_FILES = [
     ("integrations/music/MusicDownloadDialog.qml", "apps/music/overlays/MusicDownloadDialog.qml", False),
     ("integrations/music/MusicDownloadsDialog.qml", "apps/music/overlays/MusicDownloadsDialog.qml", False),
     ("integrations/music/DownloadsPage.qml", "apps/music/pages/DownloadsPage.qml", False),
+    ("integrations/music/DownloadsPrefsPane.qml", "apps/music/pages/DownloadsPrefsPane.qml", False),
     ("integrations/music/HistoryPage.qml", "apps/music/pages/HistoryPage.qml", False),
     ("scripts/download_music.py", "scripts/ytmusic/download_music.py", True),
     ("scripts/disk_space.py", "scripts/ytmusic/disk_space.py", True),
@@ -49,6 +50,7 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
                 "LikedPage 1.0 pages/LikedPage.qml\n",
                 "LikedPage 1.0 pages/LikedPage.qml\n"
                 "DownloadsPage 1.0 pages/DownloadsPage.qml\n"
+                "DownloadsPrefsPane 1.0 pages/DownloadsPrefsPane.qml\n"
                 "HistoryPage 1.0 pages/HistoryPage.qml\n",
             ),
             (
@@ -562,6 +564,30 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
                 '                onClicked: MusicNav.go("downloads")\n'
                 "            }\n"
                 "        }\n",
+            ),
+        ],
+    ),
+    (
+        "apps/music/pages/PreferencesPage.qml",
+        [
+            (
+                '        { id: "audio", label: Translation.tr("Audio"), symbol: "graphic_eq" },\n'
+                '        { id: "sources", label: Translation.tr("Sources and account"), symbol: "dns" },\n',
+                '        { id: "audio", label: Translation.tr("Audio"), symbol: "graphic_eq" },\n'
+                '        { id: "downloads", label: Translation.tr("Downloads"), symbol: "download" },\n'
+                '        { id: "sources", label: Translation.tr("Sources and account"), symbol: "dns" },\n',
+            ),
+            (
+                "                }\n"
+                "            }\n"
+                "            MusicStatusRow {\n",
+                "                }\n"
+                "            }\n"
+                "            DownloadsPrefsPane {\n"
+                "                Layout.fillWidth: true\n"
+                '                visible: root.tab === "downloads"\n'
+                "            }\n"
+                "            MusicStatusRow {\n",
             ),
         ],
     ),
