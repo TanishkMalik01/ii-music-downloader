@@ -33,6 +33,7 @@ def make_clean_fixture(base: Path) -> dict[str, bytes]:
         "apps/music/qmldir": (
             "module qs.music\n"
             "singleton MusicCatalogIndex 1.0 MusicCatalogIndex.qml\n"
+            "LikedPage 1.0 pages/LikedPage.qml\n"
             "MusicDialog 1.0 overlays/MusicDialog.qml\n"
         ),
         "apps/music/chrome/MusicPlayerOverflowMenu.qml": (
@@ -55,11 +56,19 @@ def make_clean_fixture(base: Path) -> dict[str, bytes]:
             "Item {\n"
             "    function buildGroups(s) {\n"
             '            g1.push({ icon: "open_in_new", label: Translation.tr("Open"), run: () => MusicStore.activate(it, null, 0, it.title) });\n'
+            '        if (ctx === "player") {\n'
+            '            g2.push({ icon: kept ? "library_add_check" : "library_add", label: kept ? Translation.tr("Remove from library") : Translation.tr("Save to library"), run: () => MusicStore.toggleSongSaved(it) });\n'
+            "        }\n"
+            '            g4.push({ icon: "bedtime", label: MusicStore.sleepAtTrackEnd ? Translation.tr("Keep playing after this track") : Translation.tr("Stop at the end of this track"), run: () => MusicStore.setSleepTimer(MusicStore.sleepAtTrackEnd ? 0 : -1) });\n'
             "    }\n"
             "}\n"
         ),
         "apps/music/chrome/MusicShell.qml": (
             "Rectangle {\n"
+            "    readonly property var pageFiles: ({\n"
+            '        library: "LibraryPage", liked: "LikedPage",\n'
+            "    })\n"
+            '        case "liked": return Translation.tr("Liked songs");\n'
             "    MusicDialog {\n"
             "        id: dialog\n"
             "        Connections {\n"
@@ -67,6 +76,79 @@ def make_clean_fixture(base: Path) -> dict[str, bytes]:
             "            function onDialogRequested(spec) { dialog.show(spec); }\n"
             "        }\n"
             "    }\n"
+            "}\n"
+        ),
+        "apps/music/pages/LibraryPage.qml": (
+            "Item {\n"
+            "                MusicHero {\n"
+            "                    width: parent.width\n"
+            "                    spec: MusicStyle.heroSpec.library\n"
+            '                    caption: Translation.tr("Your library")\n'
+            '                    title: Translation.tr("Library")\n'
+            "                    side: RowLayout {\n"
+            "                        spacing: MusicStyle.gap\n"
+            "                        MusicShortcutCard {\n"
+            "                            Layout.fillWidth: true\n"
+            "                            Layout.preferredWidth: 1\n"
+            '                            title: Translation.tr("Liked songs")\n'
+            '                            subtitle: Translation.tr("Automatic playlist")\n'
+            '                            symbol: "favorite"\n'
+            '                            shape: "Sunny"\n'
+            "                            fill: MusicStyle.colPrimaryContainer\n"
+            "                            foreground: MusicStyle.colOnPrimaryContainer\n"
+            '                            onClicked: MusicNav.go("liked")\n'
+            "                        }\n"
+            "                    }\n"
+            "                    MusicButton {\n"
+            "                        visible: MusicStore.signedIn\n"
+            '                        kind: "filled"\n'
+            '                        symbol: "add"\n'
+            '                        label: Translation.tr("New playlist")\n'
+            '                        onClicked: MusicStore.openSheet("playlistEdit", {})\n'
+            "                    }\n"
+            "                }\n"
+            "}\n"
+        ),
+        "apps/music/pages/SourceLibraryView.qml": (
+            "Item {\n"
+            "        MusicHero {\n"
+            "            width: parent.width\n"
+            "            spec: MusicStyle.heroSpec.library\n"
+            '            caption: MusicSources.local ? Translation.tr("Local library") : MusicSources.name\n'
+            '            title: Translation.tr("Library")\n'
+            "            side: RowLayout {\n"
+            "                spacing: MusicStyle.gap\n"
+            "                MusicShortcutCard {\n"
+            "                    Layout.fillWidth: true\n"
+            "                    Layout.preferredWidth: 1\n"
+            '                    title: Translation.tr("Liked songs")\n'
+            '                    subtitle: MusicSources.local ? Translation.tr("Saved in this app") : Translation.tr("Favorites on server")\n'
+            '                    symbol: "favorite"\n'
+            '                    shape: "Sunny"\n'
+            "                    fill: MusicStyle.colPrimaryContainer\n"
+            "                    foreground: MusicStyle.colOnPrimaryContainer\n"
+            '                    onClicked: MusicNav.go("liked")\n'
+            "                }\n"
+            "            }\n"
+            "            MusicButton {\n"
+            '                kind: "filled"\n'
+            '                symbol: "add"\n'
+            "                isEnabled: root.canRemoteMutate\n"
+            '                label: Translation.tr("New playlist")\n'
+            "                onClicked: {\n"
+            "                    if (!root.canRemoteMutate) return;\n"
+            "                    root.creatingPlaylist = !root.creatingPlaylist;\n"
+            "                    if (root.creatingPlaylist) newPlField.forceActiveFocus();\n"
+            "                }\n"
+            "            }\n"
+            "            MusicButton {\n"
+            "                visible: MusicSources.local\n"
+            '                kind: "tonal"\n'
+            '                symbol: "create_new_folder"\n'
+            '                label: Translation.tr("Add folder")\n'
+            "                onClicked: MusicSources.addFolder()\n"
+            "            }\n"
+            "        }\n"
             "}\n"
         ),
         "apps/music/MusicStore.qml": (
@@ -131,8 +213,11 @@ class InstallerTest(unittest.TestCase):
             self.assertFalse(ap["needsUpdate"])
             self.assertTrue((ii_dir / "apps/music/MusicDownloads.qml").is_file())
             self.assertTrue((ii_dir / "apps/music/overlays/MusicDownloadDialog.qml").is_file())
+            self.assertTrue((ii_dir / "apps/music/overlays/MusicDownloadsDialog.qml").is_file())
+            self.assertTrue((ii_dir / "apps/music/pages/DownloadsPage.qml").is_file())
             self.assertTrue(os.access(ii_dir / "scripts/ytmusic/download_music.py", os.X_OK))
             self.assertTrue(os.access(ii_dir / "scripts/ytmusic/disk_space.py", os.X_OK))
+            self.assertTrue(os.access(ii_dir / "scripts/ytmusic/list_downloads.py", os.X_OK))
 
             # Second apply is idempotent (no duplicate insertions).
             first_qmldir = (ii_dir / "apps/music/qmldir").read_text(encoding="utf-8")
@@ -146,7 +231,10 @@ class InstallerTest(unittest.TestCase):
             self.assertFalse(rm["installed"])
             self.assertFalse(rm["enabled"])
             self.assertFalse((ii_dir / "apps/music/MusicDownloads.qml").exists())
+            self.assertFalse((ii_dir / "apps/music/overlays/MusicDownloadsDialog.qml").exists())
+            self.assertFalse((ii_dir / "apps/music/pages/DownloadsPage.qml").exists())
             self.assertFalse((ii_dir / "scripts/ytmusic/download_music.py").exists())
+            self.assertFalse((ii_dir / "scripts/ytmusic/list_downloads.py").exists())
             for rel, expected in originals.items():
                 self.assertEqual((ii_dir / rel).read_bytes(), expected, f"mismatch after remove: {rel}")
 

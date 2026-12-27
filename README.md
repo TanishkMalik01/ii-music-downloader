@@ -4,8 +4,10 @@
 
 ## Features
 
-- **Single song downloads:** Adds **Download song** (and **Cancel download** while active) to the bottom player overflow menu (`⋮`).
+- **Single song downloads:** Adds **Download song** (plus **Downloads** and **Cancel download** while active) to both the bottom player overflow menu (`⋮`) and the Now Playing / track menus.
 - **Album & playlist downloads:** Adds **Download album** / **Download playlist** to collection right-click menus (online YouTube Music items only).
+- **Downloads queue & history:** Adds a **Downloads** manager dialog showing active download progress, queued jobs, and persistent download history (`done`, `skipped`, `partial`, `cancelled`, `failed`) with **Open folder** and **Clear history** actions.
+- **Library Downloads folder:** Adds a dedicated **Downloads** shortcut card in **Library** (online and local/server sources, plus a narrow-width action button) opening a browsable offline page for downloaded subfolders and tracks with metadata/cover hydration, **Play all** / **Shuffle**, video playback via `xdg-open`, active progress banner, and automatic refresh.
 - **First-time setup dialog:** Prompts on your first download for:
   - Download mode: **Audio only** or **Video (MP4)**
   - Audio format: **MP3**, **M4A**, **Opus**, **OGG**, **FLAC**, or **Best** (original stream)
@@ -43,14 +45,19 @@
 - **Copied into `~/.config/quickshell/ii`:**
   - `apps/music/MusicDownloads.qml`
   - `apps/music/overlays/MusicDownloadDialog.qml`
+  - `apps/music/overlays/MusicDownloadsDialog.qml`
+  - `apps/music/pages/DownloadsPage.qml`
   - `scripts/ytmusic/download_music.py`
   - `scripts/ytmusic/disk_space.py`
+  - `scripts/ytmusic/list_downloads.py`
 - **Minimal reversible hooks applied to:**
   - `apps/music/qmldir`
   - `apps/music/chrome/MusicPlayerOverflowMenu.qml`
   - `apps/music/chrome/MusicPlayerBar.qml`
   - `apps/music/overlays/MusicMenu.qml`
   - `apps/music/chrome/MusicShell.qml`
+  - `apps/music/pages/LibraryPage.qml`
+  - `apps/music/pages/SourceLibraryView.qml`
   - `apps/music/MusicStore.qml`
   - `scripts/ytmusic/worker` (`--download` mode with `9>&-` lock fd cleanup)
 
@@ -69,7 +76,7 @@ No changes are made to `modules/common/Config.qml` or other shell-wide config fi
 
 ```bash
 python3 -m unittest tests/test_installer.py
-python3 -m py_compile scripts/download_music.py scripts/disk_space.py scripts/install-music-downloader.py
+python3 -m py_compile scripts/download_music.py scripts/disk_space.py scripts/list_downloads.py scripts/install-music-downloader.py
 ```
 
 ## Removing Completely

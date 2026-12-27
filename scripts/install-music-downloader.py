@@ -25,8 +25,11 @@ MANIFEST_PATH = EXT_ROOT / "extension.json"
 COPIED_FILES = [
     ("integrations/music/MusicDownloads.qml", "apps/music/MusicDownloads.qml", False),
     ("integrations/music/MusicDownloadDialog.qml", "apps/music/overlays/MusicDownloadDialog.qml", False),
+    ("integrations/music/MusicDownloadsDialog.qml", "apps/music/overlays/MusicDownloadsDialog.qml", False),
+    ("integrations/music/DownloadsPage.qml", "apps/music/pages/DownloadsPage.qml", False),
     ("scripts/download_music.py", "scripts/ytmusic/download_music.py", True),
     ("scripts/disk_space.py", "scripts/ytmusic/disk_space.py", True),
+    ("scripts/list_downloads.py", "scripts/ytmusic/list_downloads.py", True),
 ]
 
 # Each patch entry: (relative_path, list of (anchor_old, replacement_new))
@@ -42,9 +45,15 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
                 "singleton MusicDownloads 1.0 MusicDownloads.qml\n",
             ),
             (
+                "LikedPage 1.0 pages/LikedPage.qml\n",
+                "LikedPage 1.0 pages/LikedPage.qml\n"
+                "DownloadsPage 1.0 pages/DownloadsPage.qml\n",
+            ),
+            (
                 "MusicDialog 1.0 overlays/MusicDialog.qml\n",
                 "MusicDialog 1.0 overlays/MusicDialog.qml\n"
-                "MusicDownloadDialog 1.0 overlays/MusicDownloadDialog.qml\n",
+                "MusicDownloadDialog 1.0 overlays/MusicDownloadDialog.qml\n"
+                "MusicDownloadsDialog 1.0 overlays/MusicDownloadsDialog.qml\n",
             ),
         ],
     ),
@@ -69,6 +78,14 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
                 '                label: Translation.tr("Download song"),\n'
                 '                badge: MusicDownloads.isDownloading ? Translation.tr("Queue") : "",\n'
                 "                run: () => MusicDownloads.requestDownload(root.track)\n"
+                "            });\n"
+                "        }\n"
+                "        if (root.showDownload) {\n"
+                "            gTrack.push({\n"
+                '                icon: "download_for_offline",\n'
+                '                label: Translation.tr("Downloads"),\n'
+                '                badge: MusicDownloads.activeCount > 0 ? String(MusicDownloads.activeCount) : "",\n'
+                "                run: () => MusicDownloads.openPanel()\n"
                 "            });\n"
                 "        }\n"
                 "        if (MusicDownloads.isDownloading) {\n"
@@ -106,11 +123,52 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
                 "                    run: () => MusicDownloads.requestDownload(it)\n"
                 "                });\n",
             ),
+            (
+                '            g2.push({ icon: kept ? "library_add_check" : "library_add", label: kept ? Translation.tr("Remove from library") : Translation.tr("Save to library"), run: () => MusicStore.toggleSongSaved(it) });\n'
+                "        }\n",
+                '            g2.push({ icon: kept ? "library_add_check" : "library_add", label: kept ? Translation.tr("Remove from library") : Translation.tr("Save to library"), run: () => MusicStore.toggleSongSaved(it) });\n'
+                "        }\n"
+                "        if (track && MusicDownloads.canDownloadTrack(it)) {\n"
+                "            g2.push({\n"
+                '                icon: "download",\n'
+                '                label: Translation.tr("Download song"),\n'
+                '                badge: MusicDownloads.isDownloading ? Translation.tr("Queue") : "",\n'
+                "                run: () => MusicDownloads.requestDownload(it)\n"
+                "            });\n"
+                "        }\n",
+            ),
+            (
+                '            g4.push({ icon: "bedtime", label: MusicStore.sleepAtTrackEnd ? Translation.tr("Keep playing after this track") : Translation.tr("Stop at the end of this track"), run: () => MusicStore.setSleepTimer(MusicStore.sleepAtTrackEnd ? 0 : -1) });\n',
+                '            g4.push({ icon: "bedtime", label: MusicStore.sleepAtTrackEnd ? Translation.tr("Keep playing after this track") : Translation.tr("Stop at the end of this track"), run: () => MusicStore.setSleepTimer(MusicStore.sleepAtTrackEnd ? 0 : -1) });\n'
+                "            g4.push({\n"
+                '                icon: "download_for_offline",\n'
+                '                label: Translation.tr("Downloads"),\n'
+                '                badge: MusicDownloads.activeCount > 0 ? String(MusicDownloads.activeCount) : "",\n'
+                "                run: () => MusicDownloads.openPanel()\n"
+                "            });\n"
+                "            if (MusicDownloads.isDownloading) {\n"
+                "                g4.push({\n"
+                '                    icon: "cancel",\n'
+                '                    label: Translation.tr("Cancel download"),\n'
+                "                    danger: true,\n"
+                "                    run: () => MusicDownloads.cancel()\n"
+                "                });\n"
+                "            }\n",
+            ),
         ],
     ),
     (
         "apps/music/chrome/MusicShell.qml",
         [
+            (
+                '        library: "LibraryPage", liked: "LikedPage",\n',
+                '        library: "LibraryPage", liked: "LikedPage", downloads: "DownloadsPage",\n',
+            ),
+            (
+                '        case "liked": return Translation.tr("Liked songs");\n',
+                '        case "liked": return Translation.tr("Liked songs");\n'
+                '        case "downloads": return Translation.tr("Downloads");\n',
+            ),
             (
                 "    MusicDialog {\n"
                 "        id: dialog\n"
@@ -138,7 +196,209 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
                 "                downloadDialog.setTracks(tracks, failed);\n"
                 "            }\n"
                 "        }\n"
+                "    }\n"
+                "\n"
+                "    MusicDownloadsDialog {\n"
+                "        id: downloadsDialog\n"
+                "        Connections {\n"
+                "            target: MusicDownloads\n"
+                "            function onPanelRequested() { downloadsDialog.show(); }\n"
+                "        }\n"
                 "    }\n",
+            ),
+        ],
+    ),
+    (
+        "apps/music/pages/LibraryPage.qml",
+        [
+            (
+                "                MusicHero {\n"
+                "                    width: parent.width\n"
+                "                    spec: MusicStyle.heroSpec.library\n"
+                '                    caption: Translation.tr("Your library")\n'
+                '                    title: Translation.tr("Library")\n'
+                "                    side: RowLayout {\n"
+                "                        spacing: MusicStyle.gap\n"
+                "                        MusicShortcutCard {\n"
+                "                            Layout.fillWidth: true\n"
+                "                            Layout.preferredWidth: 1\n"
+                '                            title: Translation.tr("Liked songs")\n'
+                '                            subtitle: Translation.tr("Automatic playlist")\n'
+                '                            symbol: "favorite"\n'
+                '                            shape: "Sunny"\n'
+                "                            fill: MusicStyle.colPrimaryContainer\n"
+                "                            foreground: MusicStyle.colOnPrimaryContainer\n"
+                '                            onClicked: MusicNav.go("liked")\n'
+                "                        }\n"
+                "                    }\n"
+                "                    MusicButton {\n"
+                "                        visible: MusicStore.signedIn\n"
+                '                        kind: "filled"\n'
+                '                        symbol: "add"\n'
+                '                        label: Translation.tr("New playlist")\n'
+                '                        onClicked: MusicStore.openSheet("playlistEdit", {})\n'
+                "                    }\n"
+                "                }\n",
+                "                MusicHero {\n"
+                "                    id: libHero\n"
+                "                    width: parent.width\n"
+                "                    spec: MusicStyle.heroSpec.library\n"
+                '                    caption: Translation.tr("Your library")\n'
+                '                    title: Translation.tr("Library")\n'
+                "                    side: GridLayout {\n"
+                "                        columns: width < 360 ? 1 : 2\n"
+                "                        columnSpacing: MusicStyle.gap\n"
+                "                        rowSpacing: MusicStyle.gap\n"
+                "                        MusicShortcutCard {\n"
+                "                            Layout.fillWidth: true\n"
+                "                            Layout.preferredWidth: 1\n"
+                '                            title: Translation.tr("Liked songs")\n'
+                '                            subtitle: Translation.tr("Automatic playlist")\n'
+                '                            symbol: "favorite"\n'
+                '                            shape: "Sunny"\n'
+                "                            fill: MusicStyle.colPrimaryContainer\n"
+                "                            foreground: MusicStyle.colOnPrimaryContainer\n"
+                '                            onClicked: MusicNav.go("liked")\n'
+                "                        }\n"
+                "                        MusicShortcutCard {\n"
+                "                            Layout.fillWidth: true\n"
+                "                            Layout.preferredWidth: 1\n"
+                '                            title: Translation.tr("Downloads")\n'
+                "                            subtitle: MusicDownloads.activeCount > 0\n"
+                '                                ? Translation.tr("%1 downloading").arg(MusicDownloads.activeCount)\n'
+                '                                : Translation.tr("Saved offline")\n'
+                '                            symbol: MusicDownloads.activeCount > 0 ? "downloading" : "download_done"\n'
+                '                            shape: "Cookie9Sided"\n'
+                "                            fill: MusicStyle.colSecondaryContainer\n"
+                "                            foreground: MusicStyle.colOnSecondaryContainer\n"
+                '                            onClicked: MusicNav.go("downloads")\n'
+                "                        }\n"
+                "                    }\n"
+                "                    MusicButton {\n"
+                "                        visible: MusicStore.signedIn\n"
+                '                        kind: "filled"\n'
+                '                        symbol: "add"\n'
+                '                        label: Translation.tr("New playlist")\n'
+                '                        onClicked: MusicStore.openSheet("playlistEdit", {})\n'
+                "                    }\n"
+                "                    MusicButton {\n"
+                "                        visible: libHero.narrow\n"
+                '                        kind: "tonal"\n'
+                '                        symbol: MusicDownloads.activeCount > 0 ? "downloading" : "download_done"\n'
+                "                        label: MusicDownloads.activeCount > 0\n"
+                '                            ? Translation.tr("Downloads (%1)").arg(MusicDownloads.activeCount)\n'
+                '                            : Translation.tr("Downloads")\n'
+                '                        onClicked: MusicNav.go("downloads")\n'
+                "                    }\n"
+                "                }\n",
+            ),
+        ],
+    ),
+    (
+        "apps/music/pages/SourceLibraryView.qml",
+        [
+            (
+                "        MusicHero {\n"
+                "            width: parent.width\n"
+                "            spec: MusicStyle.heroSpec.library\n"
+                '            caption: MusicSources.local ? Translation.tr("Local library") : MusicSources.name\n'
+                '            title: Translation.tr("Library")\n'
+                "            side: RowLayout {\n"
+                "                spacing: MusicStyle.gap\n"
+                "                MusicShortcutCard {\n"
+                "                    Layout.fillWidth: true\n"
+                "                    Layout.preferredWidth: 1\n"
+                '                    title: Translation.tr("Liked songs")\n'
+                '                    subtitle: MusicSources.local ? Translation.tr("Saved in this app") : Translation.tr("Favorites on server")\n'
+                '                    symbol: "favorite"\n'
+                '                    shape: "Sunny"\n'
+                "                    fill: MusicStyle.colPrimaryContainer\n"
+                "                    foreground: MusicStyle.colOnPrimaryContainer\n"
+                '                    onClicked: MusicNav.go("liked")\n'
+                "                }\n"
+                "            }\n"
+                "            MusicButton {\n"
+                '                kind: "filled"\n'
+                '                symbol: "add"\n'
+                "                isEnabled: root.canRemoteMutate\n"
+                '                label: Translation.tr("New playlist")\n'
+                "                onClicked: {\n"
+                "                    if (!root.canRemoteMutate) return;\n"
+                "                    root.creatingPlaylist = !root.creatingPlaylist;\n"
+                "                    if (root.creatingPlaylist) newPlField.forceActiveFocus();\n"
+                "                }\n"
+                "            }\n"
+                "            MusicButton {\n"
+                "                visible: MusicSources.local\n"
+                '                kind: "tonal"\n'
+                '                symbol: "create_new_folder"\n'
+                '                label: Translation.tr("Add folder")\n'
+                "                onClicked: MusicSources.addFolder()\n"
+                "            }\n"
+                "        }\n",
+                "        MusicHero {\n"
+                "            id: sourceLibHero\n"
+                "            width: parent.width\n"
+                "            spec: MusicStyle.heroSpec.library\n"
+                '            caption: MusicSources.local ? Translation.tr("Local library") : MusicSources.name\n'
+                '            title: Translation.tr("Library")\n'
+                "            side: GridLayout {\n"
+                "                columns: width < 360 ? 1 : 2\n"
+                "                columnSpacing: MusicStyle.gap\n"
+                "                rowSpacing: MusicStyle.gap\n"
+                "                MusicShortcutCard {\n"
+                "                    Layout.fillWidth: true\n"
+                "                    Layout.preferredWidth: 1\n"
+                '                    title: Translation.tr("Liked songs")\n'
+                '                    subtitle: MusicSources.local ? Translation.tr("Saved in this app") : Translation.tr("Favorites on server")\n'
+                '                    symbol: "favorite"\n'
+                '                    shape: "Sunny"\n'
+                "                    fill: MusicStyle.colPrimaryContainer\n"
+                "                    foreground: MusicStyle.colOnPrimaryContainer\n"
+                '                    onClicked: MusicNav.go("liked")\n'
+                "                }\n"
+                "                MusicShortcutCard {\n"
+                "                    Layout.fillWidth: true\n"
+                "                    Layout.preferredWidth: 1\n"
+                '                    title: Translation.tr("Downloads")\n'
+                "                    subtitle: MusicDownloads.activeCount > 0\n"
+                '                        ? Translation.tr("%1 downloading").arg(MusicDownloads.activeCount)\n'
+                '                        : Translation.tr("Saved offline")\n'
+                '                    symbol: MusicDownloads.activeCount > 0 ? "downloading" : "download_done"\n'
+                '                    shape: "Cookie9Sided"\n'
+                "                    fill: MusicStyle.colSecondaryContainer\n"
+                "                    foreground: MusicStyle.colOnSecondaryContainer\n"
+                '                    onClicked: MusicNav.go("downloads")\n'
+                "                }\n"
+                "            }\n"
+                "            MusicButton {\n"
+                '                kind: "filled"\n'
+                '                symbol: "add"\n'
+                "                isEnabled: root.canRemoteMutate\n"
+                '                label: Translation.tr("New playlist")\n'
+                "                onClicked: {\n"
+                "                    if (!root.canRemoteMutate) return;\n"
+                "                    root.creatingPlaylist = !root.creatingPlaylist;\n"
+                "                    if (root.creatingPlaylist) newPlField.forceActiveFocus();\n"
+                "                }\n"
+                "            }\n"
+                "            MusicButton {\n"
+                "                visible: MusicSources.local\n"
+                '                kind: "tonal"\n'
+                '                symbol: "create_new_folder"\n'
+                '                label: Translation.tr("Add folder")\n'
+                "                onClicked: MusicSources.addFolder()\n"
+                "            }\n"
+                "            MusicButton {\n"
+                "                visible: sourceLibHero.narrow\n"
+                '                kind: "tonal"\n'
+                '                symbol: MusicDownloads.activeCount > 0 ? "downloading" : "download_done"\n'
+                "                label: MusicDownloads.activeCount > 0\n"
+                '                    ? Translation.tr("Downloads (%1)").arg(MusicDownloads.activeCount)\n'
+                '                    : Translation.tr("Downloads")\n'
+                '                onClicked: MusicNav.go("downloads")\n'
+                "            }\n"
+                "        }\n",
             ),
         ],
     ),

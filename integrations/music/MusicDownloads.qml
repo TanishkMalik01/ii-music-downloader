@@ -73,9 +73,86 @@ Singleton {
 
     readonly property bool busy: resolving || isDownloading
     readonly property int queuedCount: jobQueue.length
+    readonly property int activeCount: (isDownloading ? 1 : 0) + jobQueue.length
+    readonly property string historyPath: FileUtils.trimFileProtocol(`${Directories.appsState}/music-downloads-history.json`)
+    readonly property int maxHistoryEntries: 200
+
+    property var history: []
+    property string _pendingHistoryJson: ""
 
     signal setupRequested(var item, var prefs, var initialTracks, bool resolvingTracks)
     signal setupTracksReady(var tracks, bool failed)
+    signal panelRequested()
+    signal downloadFinished()
+
+    function openPanel(): void {
+        root.panelRequested();
+    }
+
+    function _loadHistoryText(raw: string): void {
+        if (!raw || !raw.trim()) {
+            root.history = [];
+            return;
+        }
+        try {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed))
+                root.history = parsed.slice(0, root.maxHistoryEntries);
+        } catch (_) {}
+    }
+
+    function _saveHistory(): void {
+        root._pendingHistoryJson = JSON.stringify(root.history.slice(0, root.maxHistoryEntries), null, 2) + "\n";
+        if (!historyDirProc.running)
+            historyDirProc.running = true;
+    }
+
+    function _recordHistory(job, status, downloaded, skipped, failed, total, bytes, targetDir, error): void {
+        if (!job) return;
+        const entry = {
+            id: job.id || Date.now(),
+            kind: String(job.kind || "song"),
+            title: String(job.title || ""),
+            status: String(status || "done"),
+            downloaded: Number(downloaded || 0),
+            skipped: Number(skipped || 0),
+            failed: Number(failed || 0),
+            total: Number(total || (job.tracks ? job.tracks.length : 1)),
+            bytes: Number(bytes || 0),
+            targetDir: String(targetDir || root._activeTargetDir || root.path),
+            format: job.prefs?.mediaType === "video" ? "MP4" : String(job.prefs?.audioFormat || "mp3").toUpperCase(),
+            error: String(error || ""),
+            at: Date.now()
+        };
+        root.history = [entry].concat(root.history).slice(0, root.maxHistoryEntries);
+        root._saveHistory();
+    }
+
+    function clearHistory(): void {
+        root.history = [];
+        root._saveHistory();
+    }
+
+    readonly property FileView historyFile: FileView {
+        id: historyFile
+        path: root.historyPath
+        blockLoading: true
+        atomicWrites: true
+        printErrors: false
+        onLoaded: root._loadHistoryText(text())
+        onLoadFailed: root.history = []
+    }
+
+    readonly property Process historyDirProc: Process {
+        id: historyDirProc
+        command: ["sh", "-c", 'exec 9>&-; mkdir -p -- "$1"', "sh", FileUtils.trimFileProtocol(Directories.appsState)]
+        onExited: code => {
+            if (code === 0 && root._pendingHistoryJson.length > 0) {
+                historyFile.setText(root._pendingHistoryJson);
+                root._pendingHistoryJson = "";
+            }
+        }
+    }
 
     function _loadConfigText(raw: string): void {
         if (!raw || !raw.trim()) {
@@ -113,7 +190,10 @@ Singleton {
         }
     }
 
-    Component.onCompleted: root._loadConfigText(extConfigFile.text())
+    Component.onCompleted: {
+        root._loadConfigText(extConfigFile.text());
+        root._loadHistoryText(historyFile.text());
+    }
 
     function currentPrefs() {
         return {
@@ -659,6 +739,11 @@ Singleton {
             const tot = Number(msg.total || job.tracks.length);
             const savedBytes = Number(msg.totalBytes ?? root._activeTotalBytes ?? 0);
             const savedNote = savedBytes > 0 ? " (" + root.formatBytes(savedBytes) + ")" : "";
+            const okCount = dl + sk;
+            const histStatus = okCount === 0 ? "failed" : (fl > 0 ? "partial" : (sk > 0 && dl === 0 ? "skipped" : "done"));
+            root._recordHistory(job, histStatus, dl, sk, fl, tot, savedBytes, targetDir, "");
+            if (dl > 0)
+                root.downloadFinished();
 
             if (job.kind === "song") {
                 if (dl > 0) {
@@ -699,14 +784,19 @@ Singleton {
             }
         } else if (ev === "cancelled") {
             root._activeGotTerminalEvent = true;
+            root._recordHistory(job, "cancelled", root._activeDownloaded, root._activeSkipped, root._activeFailed, root.totalTracks, root._activeTotalBytes, root._activeTargetDir, "");
+            if (root._activeDownloaded > 0)
+                root.downloadFinished();
             MusicStore.toast(
                 Translation.tr("Download cancelled"),
                 "cancel", "info", "", null, root.toastGroup
             );
         } else if (ev === "error") {
             root._activeGotTerminalEvent = true;
+            const errText = root._errorLabel(String(msg.reason || ""));
+            root._recordHistory(job, "failed", root._activeDownloaded, root._activeSkipped, Math.max(1, root._activeFailed), root.totalTracks, root._activeTotalBytes, root._activeTargetDir, errText);
             MusicStore.toast(
-                Translation.tr("Could not download “%1” (%2)").arg(job.title).arg(root._errorLabel(String(msg.reason || ""))),
+                Translation.tr("Could not download “%1” (%2)").arg(job.title).arg(errText),
                 "error", "error", "", null, root.toastGroup
             );
         }
