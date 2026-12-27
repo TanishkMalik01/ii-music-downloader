@@ -30,9 +30,17 @@ def run_installer(ii_dir: Path, state_dir: Path, *flags: str) -> tuple[int, dict
 def make_clean_fixture(base: Path) -> dict[str, bytes]:
     """Build a minimal ii tree from real upstream files if available via /tmp/up_*."""
     mapping = {
+        "apps/modules/common/Config.qml": (
+            "Singleton {\n"
+            "    readonly property var sections: [\n"
+            '        "appearance", "interactions", "language", "time", "apps", "appIcons.music", "appIcons.video", "appIcons.gallery", "userProfile",\n'
+            "    ]\n"
+            "}\n"
+        ),
         "apps/music/qmldir": (
             "module qs.music\n"
             "singleton MusicCatalogIndex 1.0 MusicCatalogIndex.qml\n"
+            "MusicGenreTile 1.0 blocks/MusicGenreTile.qml\n"
             "LikedPage 1.0 pages/LikedPage.qml\n"
             "MusicDialog 1.0 overlays/MusicDialog.qml\n"
         ),
@@ -164,9 +172,16 @@ def make_clean_fixture(base: Path) -> dict[str, bytes]:
         ),
         "apps/music/MusicStore.qml": (
             "Singleton {\n"
-            "    function shutdown(): void {\n"
-            "        release();\n"
-            "        backend.shutdown();\n"
+            "    function release(): void {\n"
+            "        MusicStats.shutdown();\n"
+            "        if (saveTimer.running) flush();\n"
+            "    }\n"
+            "}\n"
+        ),
+        "apps/music/MusicSwap.qml": (
+            "Scope {\n"
+            "    function leave(extra, fallback): void {\n"
+            "        if (root.leaving) return;\n"
             "    }\n"
             "}\n"
         ),
@@ -223,11 +238,14 @@ class InstallerTest(unittest.TestCase):
             self.assertTrue(ap["enabled"])
             self.assertFalse(ap["needsUpdate"])
             self.assertTrue((ii_dir / "apps/music/MusicDownloads.qml").is_file())
+            self.assertTrue((ii_dir / "apps/music/blocks/DownloadOptionsForm.qml").is_file())
+            self.assertTrue((ii_dir / "apps/music/blocks/MusicDownloadActiveCard.qml").is_file())
             self.assertTrue((ii_dir / "apps/music/overlays/MusicDownloadDialog.qml").is_file())
-            self.assertTrue((ii_dir / "apps/music/overlays/MusicDownloadsDialog.qml").is_file())
+            self.assertFalse((ii_dir / "apps/music/overlays/MusicDownloadsDialog.qml").exists())
             self.assertTrue((ii_dir / "apps/music/pages/DownloadsPage.qml").is_file())
             self.assertTrue((ii_dir / "apps/music/pages/DownloadsPrefsPane.qml").is_file())
             self.assertTrue((ii_dir / "apps/music/pages/HistoryPage.qml").is_file())
+            self.assertTrue((ii_dir / "scripts/ytmusic/download_options.json").is_file())
             self.assertTrue(os.access(ii_dir / "scripts/ytmusic/download_music.py", os.X_OK))
             self.assertTrue(os.access(ii_dir / "scripts/ytmusic/disk_space.py", os.X_OK))
             self.assertTrue(os.access(ii_dir / "scripts/ytmusic/list_downloads.py", os.X_OK))
@@ -244,11 +262,13 @@ class InstallerTest(unittest.TestCase):
             self.assertFalse(rm["installed"])
             self.assertFalse(rm["enabled"])
             self.assertFalse((ii_dir / "apps/music/MusicDownloads.qml").exists())
-            self.assertFalse((ii_dir / "apps/music/overlays/MusicDownloadsDialog.qml").exists())
+            self.assertFalse((ii_dir / "apps/music/blocks/DownloadOptionsForm.qml").exists())
+            self.assertFalse((ii_dir / "apps/music/blocks/MusicDownloadActiveCard.qml").exists())
             self.assertFalse((ii_dir / "apps/music/pages/DownloadsPage.qml").exists())
             self.assertFalse((ii_dir / "apps/music/pages/DownloadsPrefsPane.qml").exists())
             self.assertFalse((ii_dir / "apps/music/pages/HistoryPage.qml").exists())
             self.assertFalse((ii_dir / "scripts/ytmusic/download_music.py").exists())
+            self.assertFalse((ii_dir / "scripts/ytmusic/download_options.json").exists())
             self.assertFalse((ii_dir / "scripts/ytmusic/list_downloads.py").exists())
             for rel, expected in originals.items():
                 self.assertEqual((ii_dir / rel).read_bytes(), expected, f"mismatch after remove: {rel}")

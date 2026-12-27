@@ -17,11 +17,50 @@ WindowsSubPage {
     readonly property var cfg: page.extension.config
     readonly property string installerPath: page.extension.resolve("scripts/install-music-downloader.py")
     readonly property string diskProbePath: page.extension.resolve("scripts/disk_space.py")
+    readonly property string schemaPath: FileUtils.trimFileProtocol(page.extension.resolve("scripts/download_options.json"))
+    readonly property FileView schemaFile: FileView {
+        path: page.schemaPath
+        blockLoading: true
+        printErrors: false
+    }
+    readonly property var schema: {
+        try {
+            const parsed = JSON.parse(page.schemaFile.text());
+            if (parsed && parsed.defaults && Array.isArray(parsed.audioFormats) && Array.isArray(parsed.videoResolutions))
+                return parsed;
+        } catch (_) {}
+        return {
+            defaults: {
+                configured: false,
+                mediaType: "audio",
+                audioFormat: "mp3",
+                audioBitrate: 320,
+                videoResolution: 720,
+                organization: "subfolder",
+                writeM3u: false,
+                embedMetadata: true,
+                embedCoverArt: true
+            },
+            mediaTypes: [],
+            audioFormats: [],
+            audioBitrates: [],
+            videoResolutions: [],
+            organizations: [],
+            lowSpaceReserveBytes: 200 * 1024 * 1024
+        };
+    }
+    readonly property var defaults: page.schema.defaults
+    readonly property real lowSpaceReserveBytes: Number(page.schema.lowSpaceReserveBytes || 200 * 1024 * 1024)
     readonly property string defaultDownloadPath: FileUtils.trimFileProtocol(`${Directories.home}/Music/ii-music`)
     readonly property string effectiveDownloadPath: String(page.cfg?.path || "").trim() || page.defaultDownloadPath
-    readonly property string mediaType: page.cfg?.mediaType === "video" ? "video" : "audio"
-    readonly property string audioFormat: String(page.cfg?.audioFormat || "mp3")
-    readonly property bool isLossy: ["mp3", "m4a", "opus", "ogg"].includes(page.audioFormat)
+    readonly property string mediaType: String(page.cfg?.mediaType || page.defaults.mediaType)
+    readonly property string audioFormat: String(page.cfg?.audioFormat || page.defaults.audioFormat)
+    readonly property int audioBitrate: page.cfg?.audioBitrate !== undefined ? Number(page.cfg.audioBitrate) : Number(page.defaults.audioBitrate)
+    readonly property int videoResolution: page.cfg?.videoResolution !== undefined ? Number(page.cfg.videoResolution) : Number(page.defaults.videoResolution)
+    readonly property bool isLossy: {
+        const match = (page.schema.audioFormats || []).find(o => String(o.id) === page.audioFormat);
+        return match ? Boolean(match.lossy) : false;
+    }
 
     property var installStatus: null
     property bool actionBusy: false
@@ -350,9 +389,9 @@ WindowsSubPage {
             spacing: 6
 
             MaterialSymbol {
-                text: page.freeBytes < 200 * 1024 * 1024 ? "warning" : "hard_drive"
+                text: page.freeBytes < page.lowSpaceReserveBytes ? "warning" : "hard_drive"
                 iconSize: 16
-                color: page.freeBytes < 200 * 1024 * 1024
+                color: page.freeBytes < page.lowSpaceReserveBytes
                     ? Appearance.colors.colError
                     : Appearance.colors.colSubtext
             }
@@ -363,7 +402,7 @@ WindowsSubPage {
                     ? Translation.tr("%1 available on %2").arg(page.formatBytes(page.freeBytes)).arg(page.mountPoint)
                     : Translation.tr("%1 available").arg(page.formatBytes(page.freeBytes))
                 font.pixelSize: Appearance.font.pixelSize.smaller
-                color: page.freeBytes < 200 * 1024 * 1024
+                color: page.freeBytes < page.lowSpaceReserveBytes
                     ? Appearance.colors.colError
                     : Appearance.colors.colSubtext
             }
@@ -381,10 +420,11 @@ WindowsSubPage {
                     if (page.cfg)
                         page.cfg.mediaType = newValue;
                 }
-                options: [
-                    { displayName: Translation.tr("Audio only"), icon: "audiotrack", value: "audio" },
-                    { displayName: Translation.tr("Video (MP4)"), icon: "movie", value: "video" }
-                ]
+                options: (page.schema.mediaTypes || []).map(o => ({
+                    displayName: Translation.tr(String(o.label)),
+                    icon: String(o.icon || "download"),
+                    value: String(o.id)
+                }))
             }
         }
 
@@ -401,14 +441,10 @@ WindowsSubPage {
                     if (page.cfg)
                         page.cfg.audioFormat = newValue;
                 }
-                options: [
-                    { displayName: "MP3", value: "mp3" },
-                    { displayName: "M4A", value: "m4a" },
-                    { displayName: "Opus", value: "opus" },
-                    { displayName: "OGG", value: "ogg" },
-                    { displayName: "FLAC", value: "flac" },
-                    { displayName: Translation.tr("Best"), value: "best" }
-                ]
+                options: (page.schema.audioFormats || []).map(o => ({
+                    displayName: Translation.tr(String(o.label)),
+                    value: String(o.id)
+                }))
             }
         }
 
@@ -422,17 +458,15 @@ WindowsSubPage {
             ConfigSelectionArray {
                 enabled: page.isLossy
                 opacity: page.isLossy ? 1.0 : 0.55
-                currentValue: page.cfg?.audioBitrate ?? 320
+                currentValue: page.audioBitrate
                 onSelected: newValue => {
                     if (page.cfg)
                         page.cfg.audioBitrate = Number(newValue);
                 }
-                options: [
-                    { displayName: Translation.tr("Best"), value: 0 },
-                    { displayName: "320 kbps", value: 320 },
-                    { displayName: "192 kbps", value: 192 },
-                    { displayName: "128 kbps", value: 128 }
-                ]
+                options: (page.schema.audioBitrates || []).map(o => ({
+                    displayName: Translation.tr(String(o.label)),
+                    value: Number(o.value)
+                }))
             }
 
             StyledText {
@@ -446,28 +480,49 @@ WindowsSubPage {
         }
 
         ContentSubsection {
+            visible: page.mediaType === "video"
+            title: Translation.tr("Video resolution")
+            icon: "high_quality"
+            tooltip: Translation.tr("Maximum height for downloaded MP4 videos. Best downloads the highest available resolution.")
+            Layout.fillWidth: true
+
+            ConfigSelectionArray {
+                currentValue: page.videoResolution
+                onSelected: newValue => {
+                    if (page.cfg)
+                        page.cfg.videoResolution = Number(newValue);
+                }
+                options: (page.schema.videoResolutions || []).map(o => ({
+                    displayName: Translation.tr(String(o.label)),
+                    value: Number(o.value)
+                }))
+            }
+        }
+
+        ContentSubsection {
             title: Translation.tr("Album & playlist folders")
             icon: "create_new_folder"
             tooltip: Translation.tr("Save each album or playlist inside its own subfolder, or place all tracks flat in the download folder.")
             Layout.fillWidth: true
 
             ConfigSelectionArray {
-                currentValue: page.cfg?.organization || "subfolder"
+                currentValue: page.cfg?.organization || page.defaults.organization
                 onSelected: newValue => {
                     if (page.cfg)
                         page.cfg.organization = newValue;
                 }
-                options: [
-                    { displayName: Translation.tr("Subfolder per collection"), icon: "create_new_folder", value: "subfolder" },
-                    { displayName: Translation.tr("Flat folder"), icon: "folder", value: "flat" }
-                ]
+                options: (page.schema.organizations || []).map(o => ({
+                    displayName: Translation.tr(String(o.label)),
+                    icon: String(o.icon || "folder"),
+                    value: String(o.id)
+                }))
             }
         }
 
         ConfigSwitch {
             buttonIcon: "queue_music"
             text: Translation.tr("Create .m3u playlist file")
-            checked: page.cfg?.writeM3u ?? false
+            checked: page.cfg?.writeM3u ?? Boolean(page.defaults.writeM3u)
             onCheckedChanged: {
                 if (page.cfg)
                     page.cfg.writeM3u = checked;
@@ -477,7 +532,7 @@ WindowsSubPage {
         ConfigSwitch {
             buttonIcon: "data_object"
             text: Translation.tr("Embed metadata")
-            checked: page.cfg?.embedMetadata ?? true
+            checked: page.cfg?.embedMetadata ?? Boolean(page.defaults.embedMetadata)
             onCheckedChanged: {
                 if (page.cfg)
                     page.cfg.embedMetadata = checked;
@@ -487,7 +542,7 @@ WindowsSubPage {
         ConfigSwitch {
             buttonIcon: "image"
             text: Translation.tr("Embed cover art")
-            checked: page.cfg?.embedCoverArt ?? true
+            checked: page.cfg?.embedCoverArt ?? Boolean(page.defaults.embedCoverArt)
             onCheckedChanged: {
                 if (page.cfg)
                     page.cfg.embedCoverArt = checked;
@@ -497,7 +552,7 @@ WindowsSubPage {
         ConfigSwitch {
             buttonIcon: "tune"
             text: Translation.tr("Skip first-time setup prompt")
-            checked: page.cfg?.configured ?? false
+            checked: page.cfg?.configured ?? Boolean(page.defaults.configured)
             onCheckedChanged: {
                 if (page.cfg)
                     page.cfg.configured = checked;
@@ -505,6 +560,16 @@ WindowsSubPage {
             StyledToolTip {
                 text: Translation.tr("Turn off to ask how you want to download the next time you click Download in ii Music.")
             }
+        }
+
+        StyledText {
+            Layout.fillWidth: true
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            wrapMode: Text.WordWrap
+            text: Translation.tr("Proxy, rate limit, and extra yt-dlp arguments are reused from Media Downloader settings. These options are also available in ii Music → Preferences → Downloads.")
+            font.pixelSize: Appearance.font.pixelSize.smaller
+            color: Appearance.colors.colSubtext
         }
     }
 }

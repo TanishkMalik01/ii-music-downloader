@@ -1,17 +1,13 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
-import Quickshell
-import Quickshell.Io
-import qs.modules.common
 import qs.services
 import qs.music
 
 // First-time download preferences dialog inside ii Music.
-// Matches MusicDialog tokens (colFloatingSurface, bannerRadius, Cookie9Sided icon)
-// and offers the same options available under Settings -> Media & Music.
+// Reuses DownloadOptionsForm and pins header + footer buttons outside the Flickable
+// so Cancel and Download remain reachable on 770-800 px tall windows.
 Item {
     id: root
     property bool open: false
@@ -30,16 +26,17 @@ Item {
     property string mediaType: "audio"
     property string audioFormat: "mp3"
     property int audioBitrate: 320
+    property int videoResolution: 720
     property string organization: "subfolder"
     property bool writeM3u: false
     property bool embedMetadata: true
     property bool embedCoverArt: true
 
-    readonly property bool isLossy: ["mp3", "m4a", "opus", "ogg"].includes(root.audioFormat)
     readonly property var estimate: MusicDownloads.estimateTracks(root.tracks, {
         mediaType: root.mediaType,
         audioFormat: root.audioFormat,
         audioBitrate: root.audioBitrate,
+        videoResolution: root.videoResolution,
         embedCoverArt: root.embedCoverArt
     })
     readonly property string spaceState: (root.resolvingTracks || root.tracks.length === 0)
@@ -101,8 +98,9 @@ Item {
         root.mountPoint = "";
         root.downloadPath = String(p.path || MusicDownloads.defaultPath);
         root.mediaType = p.mediaType === "video" ? "video" : "audio";
-        root.audioFormat = String(p.audioFormat || "mp3");
-        root.audioBitrate = Number(p.audioBitrate ?? 320);
+        root.audioFormat = String(p.audioFormat || MusicDownloads.defaults.audioFormat);
+        root.audioBitrate = Number(p.audioBitrate ?? MusicDownloads.defaults.audioBitrate);
+        root.videoResolution = Number(p.videoResolution ?? MusicDownloads.defaults.videoResolution);
         root.organization = p.organization === "flat" ? "flat" : "subfolder";
         root.writeM3u = Boolean(p.writeM3u);
         root.embedMetadata = p.embedMetadata === undefined ? true : Boolean(p.embedMetadata);
@@ -138,6 +136,7 @@ Item {
             mediaType: root.mediaType,
             audioFormat: root.audioFormat,
             audioBitrate: root.audioBitrate,
+            videoResolution: root.videoResolution,
             organization: root.organization,
             writeM3u: root.writeM3u,
             embedMetadata: root.embedMetadata,
@@ -145,51 +144,25 @@ Item {
         });
     }
 
+    function applyOption(key: string, value): void {
+        switch (key) {
+        case "path": root.downloadPath = String(value); break;
+        case "mediaType": root.mediaType = String(value); break;
+        case "audioFormat": root.audioFormat = String(value); break;
+        case "audioBitrate": root.audioBitrate = Number(value); break;
+        case "videoResolution": root.videoResolution = Number(value); break;
+        case "organization": root.organization = String(value); break;
+        case "writeM3u": root.writeM3u = Boolean(value); break;
+        case "embedMetadata": root.embedMetadata = Boolean(value); break;
+        case "embedCoverArt": root.embedCoverArt = Boolean(value); break;
+        }
+    }
+
     Timer {
         id: diskProbeTimer
         interval: 250
         repeat: false
         onTriggered: root.refreshDiskSpace()
-    }
-
-    function pickFolder(): void {
-        if (folderPick.running) return;
-        const start = String(root.downloadPath || MusicDownloads.defaultPath).trim();
-        const command = [
-            "python3",
-            `${Directories.scriptPath}/portal_pick.py`,
-            "--title",
-            Translation.tr("Choose music download folder"),
-            "--directory"
-        ];
-        if (start)
-            command.push("--folder", start);
-        folderPick.command = command;
-        folderPick.running = true;
-    }
-
-    Process {
-        id: folderPick
-        stdout: StdioCollector { id: folderPickOut }
-        onExited: code => {
-            if (code === 2) {
-                folderFallback.open();
-                return;
-            }
-            if (code === 0) {
-                const picked = String(folderPickOut.text).split("\n")[0].trim();
-                if (picked) root.downloadPath = picked;
-            }
-        }
-    }
-
-    FolderDialog {
-        id: folderFallback
-        title: Translation.tr("Choose music download folder")
-        onAccepted: {
-            const picked = decodeURIComponent(String(selectedFolder).replace(/^file:\/\//, ""));
-            if (picked) root.downloadPath = picked;
-        }
     }
 
     Rectangle {
@@ -205,8 +178,13 @@ Item {
         id: box
         anchors.centerIn: parent
         width: Math.min(540, root.width - MusicStyle.windowPadding * 2)
-        readonly property real maxH: Math.max(240, root.height - MusicStyle.windowPadding * 2)
-        height: Math.min(col.implicitHeight + MusicStyle.dialogPadding * 2, maxH)
+        readonly property real maxH: Math.max(280, root.height - MusicStyle.windowPadding * 2)
+        readonly property real desiredH: headerRow.implicitHeight
+            + scrollCol.implicitHeight
+            + footerRow.implicitHeight
+            + MusicStyle.gap * 2
+            + MusicStyle.dialogPadding * 2
+        height: Math.min(desiredH, maxH)
         radius: MusicStyle.bannerRadius
         color: MusicStyle.colFloatingSurface
         Accessible.role: Accessible.Dialog
@@ -214,398 +192,225 @@ Item {
         Keys.onEscapePressed: root.cancel()
         MouseArea { anchors.fill: parent }
 
-        Flickable {
-            id: flick
+        ColumnLayout {
             anchors.fill: parent
             anchors.margins: MusicStyle.dialogPadding
-            clip: true
-            contentWidth: width
-            contentHeight: col.implicitHeight
-            interactive: contentHeight > height
-            boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: MusicScrollBar {
-                visible: flick.contentHeight > flick.height
-            }
+            spacing: MusicStyle.gap
 
-            ColumnLayout {
-                id: col
-                width: flick.width
+            // Fixed header
+            RowLayout {
+                id: headerRow
+                Layout.fillWidth: true
                 spacing: MusicStyle.gap
 
-                RowLayout {
+                MusicShapeIcon {
+                    size: MusicStyle.dialogShape
+                    iconSize: MusicStyle.dialogIcon
+                    shape: "Cookie9Sided"
+                    symbol: "download"
+                    backgroundColor: MusicStyle.colPrimaryContainer
+                    iconColor: MusicStyle.colOnPrimaryContainer
+                }
+
+                ColumnLayout {
                     Layout.fillWidth: true
+                    spacing: 2
+
+                    MusicText {
+                        Layout.fillWidth: true
+                        text: Translation.tr("Choose how to download music")
+                        wrapMode: Text.Wrap
+                        color: MusicStyle.colOnSurface
+                        font.pixelSize: MusicStyle.dialogTitleSize
+                        font.weight: MusicStyle.textCardTitleWeight
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: MusicStyle.dialogTitleLineHeight
+                    }
+
+                    MusicText {
+                        Layout.fillWidth: true
+                        visible: root.targetLabel.length > 0
+                        text: root.targetLabel
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: MusicStyle.colPrimary
+                        font.pixelSize: MusicStyle.textSmallSize
+                        font.weight: Font.Medium
+                    }
+                }
+            }
+
+            // Scrollable middle section
+            Flickable {
+                id: flick
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                contentWidth: width
+                contentHeight: scrollCol.implicitHeight
+                interactive: contentHeight > height
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: MusicScrollBar {
+                    visible: flick.contentHeight > flick.height
+                }
+
+                ColumnLayout {
+                    id: scrollCol
+                    width: flick.width
                     spacing: MusicStyle.gap
 
-                    MusicShapeIcon {
-                        size: MusicStyle.dialogShape
-                        iconSize: MusicStyle.dialogIcon
-                        shape: "Cookie9Sided"
-                        symbol: "download"
-                        backgroundColor: MusicStyle.colPrimaryContainer
-                        iconColor: MusicStyle.colOnPrimaryContainer
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
-
-                        MusicText {
-                            Layout.fillWidth: true
-                            text: Translation.tr("Choose how to download music")
-                            wrapMode: Text.Wrap
-                            color: MusicStyle.colOnSurface
-                            font.pixelSize: MusicStyle.dialogTitleSize
-                            font.weight: MusicStyle.textCardTitleWeight
-                            lineHeightMode: Text.FixedHeight
-                            lineHeight: MusicStyle.dialogTitleLineHeight
-                        }
-
-                        MusicText {
-                            Layout.fillWidth: true
-                            visible: root.targetLabel.length > 0
-                            text: root.targetLabel
-                            textFormat: Text.PlainText
-                            elide: Text.ElideRight
-                            color: MusicStyle.colPrimary
-                            font.pixelSize: MusicStyle.textSmallSize
-                            font.weight: Font.Medium
-                        }
-                    }
-                }
-
-                MusicText {
-                    Layout.fillWidth: true
-                    text: Translation.tr("Pick your default format, folder, and tags. You can change these anytime in Preferences → Downloads.")
-                    wrapMode: Text.Wrap
-                    color: MusicStyle.colSubtext
-                    font.pixelSize: MusicStyle.dialogBodySize
-                    lineHeightMode: Text.FixedHeight
-                    lineHeight: MusicStyle.dialogBodyLineHeight
-                }
-
-                // 1 · Mode (Audio only vs Video MP4)
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: MusicStyle.gapTiny
-                    MusicText {
-                        text: Translation.tr("Download mode")
-                        color: MusicStyle.colSubtext
-                        font.pixelSize: MusicStyle.textCaptionSize
-                        font.weight: Font.Bold
-                        font.letterSpacing: MusicStyle.textCaptionTracking
-                    }
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: MusicStyle.gapSmall
-                        MusicChip {
-                            exclusiveRole: true
-                            symbol: root.mediaType === "audio" ? "check" : "audiotrack"
-                            label: Translation.tr("Audio only")
-                            selected: root.mediaType === "audio"
-                            onClicked: root.mediaType = "audio"
-                        }
-                        MusicChip {
-                            exclusiveRole: true
-                            symbol: root.mediaType === "video" ? "check" : "movie"
-                            label: Translation.tr("Video (MP4)")
-                            selected: root.mediaType === "video"
-                            onClicked: root.mediaType = "video"
-                        }
-                    }
-                }
-
-                // 2 · Audio format
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    visible: root.mediaType === "audio"
-                    spacing: MusicStyle.gapTiny
-                    MusicText {
-                        text: Translation.tr("Audio format")
-                        color: MusicStyle.colSubtext
-                        font.pixelSize: MusicStyle.textCaptionSize
-                        font.weight: Font.Bold
-                        font.letterSpacing: MusicStyle.textCaptionTracking
-                    }
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: MusicStyle.gapSmall
-                        Repeater {
-                            model: [
-                                { id: "mp3", label: "MP3" },
-                                { id: "m4a", label: "M4A" },
-                                { id: "opus", label: "Opus" },
-                                { id: "ogg", label: "OGG" },
-                                { id: "flac", label: "FLAC" },
-                                { id: "best", label: Translation.tr("Best") }
-                            ]
-                            MusicChip {
-                                required property var modelData
-                                exclusiveRole: true
-                                label: modelData.label
-                                selected: root.audioFormat === modelData.id
-                                onClicked: root.audioFormat = modelData.id
-                            }
-                        }
-                    }
-                }
-
-                // 3 · Audio quality / bitrate
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    visible: root.mediaType === "audio"
-                    spacing: MusicStyle.gapTiny
-                    MusicText {
-                        text: Translation.tr("Audio quality")
-                        color: MusicStyle.colSubtext
-                        font.pixelSize: MusicStyle.textCaptionSize
-                        font.weight: Font.Bold
-                        font.letterSpacing: MusicStyle.textCaptionTracking
-                    }
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: MusicStyle.gapSmall
-                        Repeater {
-                            model: [
-                                { value: 0, label: Translation.tr("Best") },
-                                { value: 320, label: "320 kbps" },
-                                { value: 192, label: "192 kbps" },
-                                { value: 128, label: "128 kbps" }
-                            ]
-                            MusicChip {
-                                required property var modelData
-                                exclusiveRole: true
-                                isEnabled: root.isLossy
-                                label: modelData.label
-                                selected: root.audioBitrate === modelData.value
-                                onClicked: root.audioBitrate = modelData.value
-                            }
-                        }
-                    }
                     MusicText {
                         Layout.fillWidth: true
-                        visible: !root.isLossy
-                        text: root.audioFormat === "flac"
-                            ? Translation.tr("FLAC uses lossless compression; bitrate does not apply.")
-                            : Translation.tr("Best keeps the original stream bitrate.")
-                        color: MusicStyle.colSubtext
-                        font.pixelSize: MusicStyle.textSmallSize
+                        text: Translation.tr("Pick your default format, folder, and tags. You can change these anytime in Preferences → Downloads.")
                         wrapMode: Text.Wrap
-                    }
-                }
-
-                // 4 · Folder path
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: MusicStyle.gapSmall
-                    MusicField {
-                        Layout.fillWidth: true
-                        label: Translation.tr("Download folder")
-                        fill: MusicStyle.colFieldOnSheet
-                        leadingSymbol: "folder"
-                        text: root.downloadPath
-                        placeholder: MusicDownloads.defaultPath
-                        onTextEdited: value => root.downloadPath = value
-                    }
-                    MusicIconButton {
-                        Layout.alignment: Qt.AlignBottom
-                        symbol: "folder_open"
-                        label: Translation.tr("Choose folder")
-                        kind: "tonal"
-                        size: MusicStyle.fieldHeight
-                        onClicked: root.pickFolder()
-                    }
-                }
-
-                // 5 · Collection organization
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: MusicStyle.gapTiny
-                    MusicText {
-                        text: Translation.tr("Album & playlist folders")
                         color: MusicStyle.colSubtext
-                        font.pixelSize: MusicStyle.textCaptionSize
-                        font.weight: Font.Bold
-                        font.letterSpacing: MusicStyle.textCaptionTracking
+                        font.pixelSize: MusicStyle.dialogBodySize
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: MusicStyle.dialogBodyLineHeight
                     }
-                    Flow {
+
+                    DownloadOptionsForm {
                         Layout.fillWidth: true
-                        spacing: MusicStyle.gapSmall
-                        MusicChip {
-                            exclusiveRole: true
-                            symbol: root.organization === "subfolder" ? "check" : "create_new_folder"
-                            label: Translation.tr("Subfolder per collection")
-                            selected: root.organization === "subfolder"
-                            onClicked: root.organization = "subfolder"
-                        }
-                        MusicChip {
-                            exclusiveRole: true
-                            symbol: root.organization === "flat" ? "check" : "folder"
-                            label: Translation.tr("Flat folder")
-                            selected: root.organization === "flat"
-                            onClicked: root.organization = "flat"
-                        }
+                        fieldFill: MusicStyle.colFieldOnSheet
+                        downloadPath: root.downloadPath
+                        mediaType: root.mediaType
+                        audioFormat: root.audioFormat
+                        audioBitrate: root.audioBitrate
+                        videoResolution: root.videoResolution
+                        organization: root.organization
+                        writeM3u: root.writeM3u
+                        embedMetadata: root.embedMetadata
+                        embedCoverArt: root.embedCoverArt
+                        onOptionChanged: (key, value) => root.applyOption(key, value)
+                        onFolderEdited: value => root.downloadPath = value
+                        onFolderAccepted: value => root.downloadPath = value
                     }
-                }
 
-                // 6 · Tagging & playlist extras
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: MusicStyle.gapTiny
-                    MusicText {
-                        text: Translation.tr("Metadata & extras")
-                        color: MusicStyle.colSubtext
-                        font.pixelSize: MusicStyle.textCaptionSize
-                        font.weight: Font.Bold
-                        font.letterSpacing: MusicStyle.textCaptionTracking
-                    }
-                    Flow {
+                    // Storage estimate & available disk space check
+                    Rectangle {
+                        id: spaceCard
                         Layout.fillWidth: true
-                        spacing: MusicStyle.gapSmall
-                        MusicChip {
-                            symbol: root.embedMetadata ? "check" : "data_object"
-                            label: Translation.tr("Embed metadata")
-                            selected: root.embedMetadata
-                            onClicked: root.embedMetadata = !root.embedMetadata
-                        }
-                        MusicChip {
-                            symbol: root.embedCoverArt ? "check" : "image"
-                            label: Translation.tr("Embed cover art")
-                            selected: root.embedCoverArt
-                            onClicked: root.embedCoverArt = !root.embedCoverArt
-                        }
-                        MusicChip {
-                            symbol: root.writeM3u ? "check" : "queue_music"
-                            label: Translation.tr("Create .m3u")
-                            selected: root.writeM3u
-                            onClicked: root.writeM3u = !root.writeM3u
-                        }
-                    }
-                }
+                        implicitHeight: spaceRow.implicitHeight + MusicStyle.gap * 2
+                        radius: MusicStyle.trackGroupRadius
+                        color: root.spaceState === "insufficient"
+                            ? MusicStyle.colErrorContainer
+                            : root.spaceState === "low"
+                                ? MusicStyle.colTertiaryContainer
+                                : MusicStyle.colFieldOnSheet
 
-                // 7 · Storage estimate & available disk space check
-                Rectangle {
-                    id: spaceCard
-                    Layout.fillWidth: true
-                    implicitHeight: spaceRow.implicitHeight + MusicStyle.gap * 2
-                    radius: MusicStyle.trackGroupRadius
-                    color: root.spaceState === "insufficient"
-                        ? MusicStyle.colErrorContainer
-                        : root.spaceState === "low"
-                            ? MusicStyle.colTertiaryContainer
-                            : MusicStyle.colFieldOnSheet
+                        readonly property color fgMain: root.spaceState === "insufficient"
+                            ? MusicStyle.colOnErrorContainer
+                            : root.spaceState === "low"
+                                ? MusicStyle.colOnTertiaryContainer
+                                : MusicStyle.colOnSurface
+                        readonly property color fgSub: root.spaceState === "insufficient"
+                            ? MusicStyle.colOnErrorContainer
+                            : root.spaceState === "low"
+                                ? MusicStyle.colOnTertiaryContainer
+                                : MusicStyle.colSubtext
 
-                    readonly property color fgMain: root.spaceState === "insufficient"
-                        ? MusicStyle.colOnErrorContainer
-                        : root.spaceState === "low"
-                            ? MusicStyle.colOnTertiaryContainer
-                            : MusicStyle.colOnSurface
-                    readonly property color fgSub: root.spaceState === "insufficient"
-                        ? MusicStyle.colOnErrorContainer
-                        : root.spaceState === "low"
-                            ? MusicStyle.colOnTertiaryContainer
-                            : MusicStyle.colSubtext
+                        RowLayout {
+                            id: spaceRow
+                            anchors.fill: parent
+                            anchors.margins: MusicStyle.gap
+                            spacing: MusicStyle.gap
 
-                    RowLayout {
-                        id: spaceRow
-                        anchors.fill: parent
-                        anchors.margins: MusicStyle.gap
-                        spacing: MusicStyle.gap
-
-                        MusicIcon {
-                            Layout.alignment: Qt.AlignVCenter
-                            symbol: root.spaceState === "insufficient"
-                                ? "sd_storage"
-                                : root.spaceState === "low"
-                                    ? "warning"
-                                    : root.spaceState === "ok"
-                                        ? "check_circle"
-                                        : "hard_drive"
-                            size: MusicStyle.iconLarge
-                            color: root.spaceState === "ok" ? MusicStyle.colPrimary : spaceCard.fgMain
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 2
-
-                            MusicText {
-                                Layout.fillWidth: true
-                                text: {
-                                    if (root.resolvingTracks)
-                                        return Translation.tr("Calculating download size…");
-                                    if (root.tracksFailed)
-                                        return Translation.tr("Could not calculate collection size");
-                                    if (root.tracks.length === 0)
-                                        return Translation.tr("No downloadable tracks found");
-                                    const sizeText = "~" + MusicDownloads.formatBytes(root.estimate.bytes);
-                                    if (root.tracks.length === 1)
-                                        return Translation.tr("Estimated size: %1").arg(sizeText);
-                                    return Translation.tr("Estimated size: %1 · %2 songs").arg(sizeText).arg(root.tracks.length);
-                                }
-                                textFormat: Text.PlainText
-                                wrapMode: Text.Wrap
-                                color: spaceCard.fgMain
-                                font.pixelSize: MusicStyle.textLabelSize
-                                font.weight: Font.DemiBold
-                                font.features: MusicStyle.tabular
+                            MusicIcon {
+                                Layout.alignment: Qt.AlignVCenter
+                                symbol: root.spaceState === "insufficient"
+                                    ? "sd_storage"
+                                    : root.spaceState === "low"
+                                        ? "warning"
+                                        : root.spaceState === "ok"
+                                            ? "check_circle"
+                                            : "hard_drive"
+                                size: MusicStyle.iconLarge
+                                color: root.spaceState === "ok" ? MusicStyle.colPrimary : spaceCard.fgMain
                             }
 
-                            MusicText {
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                text: {
-                                    if (root.checkingDisk && root.freeBytes < 0)
-                                        return Translation.tr("Checking available disk space…");
-                                    if (root.freeBytes < 0)
-                                        return Translation.tr("Available disk space unavailable for this path");
-                                    const freeText = MusicDownloads.formatBytes(root.freeBytes);
-                                    const where = root.mountPoint
-                                        ? Translation.tr("%1 free on %2").arg(freeText).arg(root.mountPoint)
-                                        : Translation.tr("%1 free").arg(freeText);
-                                    if (root.spaceState === "insufficient") {
-                                        const shortBy = MusicDownloads.formatBytes(Math.max(0, root.estimate.bytes - root.freeBytes));
-                                        return Translation.tr("Not enough space · %1 · need about %2 more").arg(where).arg(shortBy);
+                                spacing: 2
+
+                                MusicText {
+                                    Layout.fillWidth: true
+                                    text: {
+                                        if (root.resolvingTracks)
+                                            return Translation.tr("Calculating download size…");
+                                        if (root.tracksFailed)
+                                            return Translation.tr("Could not calculate collection size");
+                                        if (root.tracks.length === 0)
+                                            return Translation.tr("No downloadable tracks found");
+                                        const sizeText = "~" + MusicDownloads.formatBytes(root.estimate.bytes);
+                                        if (root.tracks.length === 1)
+                                            return Translation.tr("Estimated size: %1").arg(sizeText);
+                                        return Translation.tr("Estimated size: %1 · %2 songs").arg(sizeText).arg(root.tracks.length);
                                     }
-                                    if (root.spaceState === "low") {
-                                        const left = MusicDownloads.formatBytes(Math.max(0, root.freeBytes - root.estimate.bytes));
-                                        return Translation.tr("Low space · %1 · ~%2 left after download").arg(where).arg(left);
-                                    }
-                                    if (root.spaceState === "ok")
-                                        return Translation.tr("Enough space · %1").arg(where);
-                                    return where;
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    color: spaceCard.fgMain
+                                    font.pixelSize: MusicStyle.textLabelSize
+                                    font.weight: Font.DemiBold
+                                    font.features: MusicStyle.tabular
                                 }
-                                textFormat: Text.PlainText
-                                wrapMode: Text.Wrap
-                                color: spaceCard.fgSub
-                                font.pixelSize: MusicStyle.textSmallSize
-                                font.features: MusicStyle.tabular
+
+                                MusicText {
+                                    Layout.fillWidth: true
+                                    text: {
+                                        if (root.checkingDisk && root.freeBytes < 0)
+                                            return Translation.tr("Checking available disk space…");
+                                        if (root.freeBytes < 0)
+                                            return Translation.tr("Available disk space unavailable for this path");
+                                        const freeText = MusicDownloads.formatBytes(root.freeBytes);
+                                        const where = root.mountPoint
+                                            ? Translation.tr("%1 free on %2").arg(freeText).arg(root.mountPoint)
+                                            : Translation.tr("%1 free").arg(freeText);
+                                        if (root.spaceState === "insufficient") {
+                                            const shortBy = MusicDownloads.formatBytes(Math.max(0, root.estimate.bytes - root.freeBytes));
+                                            return Translation.tr("Not enough space · %1 · need about %2 more").arg(where).arg(shortBy);
+                                        }
+                                        if (root.spaceState === "low") {
+                                            const left = MusicDownloads.formatBytes(Math.max(0, root.freeBytes - root.estimate.bytes));
+                                            return Translation.tr("Low space · %1 · ~%2 left after download").arg(where).arg(left);
+                                        }
+                                        if (root.spaceState === "ok")
+                                            return Translation.tr("Enough space · %1").arg(where);
+                                        return where;
+                                    }
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    color: spaceCard.fgSub
+                                    font.pixelSize: MusicStyle.textSmallSize
+                                    font.features: MusicStyle.tabular
+                                }
                             }
                         }
                     }
                 }
+            }
 
-                // Footer buttons
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.topMargin: MusicStyle.gapSmall
-                    spacing: MusicStyle.gapSmall
-                    Item { Layout.fillWidth: true }
-                    MusicDashedButton {
-                        id: cancelButton
-                        label: Translation.tr("Cancel")
-                        KeyNavigation.tab: confirmButton
-                        KeyNavigation.backtab: confirmButton
-                        onClicked: root.cancel()
-                    }
-                    MusicButton {
-                        id: confirmButton
-                        kind: "filled"
-                        symbol: root.insufficientSpace ? "sd_storage" : "download"
-                        label: root.insufficientSpace ? Translation.tr("Not enough space") : Translation.tr("Download")
-                        isEnabled: !root.insufficientSpace
-                        KeyNavigation.tab: cancelButton
-                        KeyNavigation.backtab: cancelButton
-                        onClicked: root.confirm()
-                    }
+            // Fixed footer outside Flickable so Cancel/Download are always visible.
+            RowLayout {
+                id: footerRow
+                Layout.fillWidth: true
+                spacing: MusicStyle.gapSmall
+                Item { Layout.fillWidth: true }
+                MusicDashedButton {
+                    id: cancelButton
+                    label: Translation.tr("Cancel")
+                    KeyNavigation.tab: confirmButton
+                    KeyNavigation.backtab: confirmButton
+                    onClicked: root.cancel()
+                }
+                MusicButton {
+                    id: confirmButton
+                    kind: "filled"
+                    symbol: root.insufficientSpace ? "sd_storage" : "download"
+                    label: root.insufficientSpace ? Translation.tr("Not enough space") : Translation.tr("Download")
+                    isEnabled: !root.insufficientSpace
+                    KeyNavigation.tab: cancelButton
+                    KeyNavigation.backtab: cancelButton
+                    onClicked: root.confirm()
                 }
             }
         }

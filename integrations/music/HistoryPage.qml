@@ -70,8 +70,18 @@ MusicPage {
 
     function formatTime(ts): string {
         const d = new Date(Number(ts || 0));
-        if (isNaN(d.getTime())) return "";
-        return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        if (isNaN(d.getTime()) || Number(ts || 0) <= 0) return "";
+        const timeText = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        const now = new Date();
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const startOfEntry = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+        const dayDiff = Math.round((startOfToday - startOfEntry) / 86400000);
+        if (dayDiff === 0)
+            return Translation.tr("Today · %1").arg(timeText);
+        if (dayDiff === 1)
+            return Translation.tr("Yesterday · %1").arg(timeText);
+        const dateText = Qt.formatDate(d, d.getFullYear() === now.getFullYear() ? "MMM d" : "MMM d, yyyy");
+        return dateText + " · " + timeText;
     }
 
     function formatHistoryMeta(entry): string {
@@ -272,124 +282,11 @@ MusicPage {
             }
         }
 
-        // Active & queued downloads section on Downloads tab
-        ColumnLayout {
+        MusicDownloadActiveCard {
             width: parent.width
             visible: root.downloadsTab && (!!MusicDownloads.activeJob || MusicDownloads.jobQueue.length > 0)
-            spacing: MusicStyle.gapSmall
-
-            Rectangle {
-                Layout.fillWidth: true
-                visible: !!MusicDownloads.activeJob
-                implicitHeight: activeCol.implicitHeight + MusicStyle.gap * 2
-                radius: MusicStyle.bannerRadius
-                color: MusicStyle.colLayer1
-
-                ColumnLayout {
-                    id: activeCol
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.margins: MusicStyle.gapLarge
-                    spacing: MusicStyle.gapSmall
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: MusicStyle.gap
-                        MusicIcon {
-                            symbol: "downloading"
-                            size: MusicStyle.iconMedium
-                            color: MusicStyle.colPrimary
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 2
-                            MusicText {
-                                Layout.fillWidth: true
-                                text: MusicDownloads.activeJob?.title || ""
-                                textFormat: Text.PlainText
-                                elide: Text.ElideRight
-                                color: MusicStyle.colOnSurface
-                                font.pixelSize: MusicStyle.textLabelSize
-                                font.weight: MusicStyle.textSectionWeight
-                            }
-                            MusicText {
-                                Layout.fillWidth: true
-                                text: MusicDownloads.totalTracks > 1
-                                    ? Translation.tr("Track %1/%2 · %3").arg(MusicDownloads.currentIndex + 1).arg(MusicDownloads.totalTracks).arg(MusicDownloads.currentTrackTitle)
-                                    : Translation.tr("Downloading…")
-                                textFormat: Text.PlainText
-                                elide: Text.ElideRight
-                                color: MusicStyle.colSubtext
-                                font.pixelSize: MusicStyle.textSmallSize
-                            }
-                        }
-                        MusicText {
-                            text: Math.max(0, Math.min(100, Math.round(MusicDownloads.trackPercent))) + "%"
-                            color: MusicStyle.colPrimary
-                            font.pixelSize: MusicStyle.textSmallSize
-                            font.weight: Font.DemiBold
-                            font.features: MusicStyle.tabular
-                        }
-                        MusicButton {
-                            kind: "tonal"
-                            symbol: "cancel"
-                            label: Translation.tr("Cancel")
-                            onClicked: MusicDownloads.cancel()
-                        }
-                    }
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        height: 6
-                        radius: 3
-                        color: MusicStyle.colSurfaceHighest
-                        Rectangle {
-                            height: parent.height
-                            width: Math.max(0, Math.min(1, MusicDownloads.trackPercent / 100)) * parent.width
-                            radius: 3
-                            color: MusicStyle.colPrimary
-                        }
-                    }
-                }
-            }
-
-            Repeater {
-                model: MusicDownloads.jobQueue
-                Rectangle {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    implicitHeight: qRow.implicitHeight + MusicStyle.gapSmall * 2
-                    radius: MusicStyle.listRowRadius
-                    color: MusicStyle.colLayer1
-                    RowLayout {
-                        id: qRow
-                        anchors.fill: parent
-                        anchors.margins: MusicStyle.gapSmall
-                        anchors.leftMargin: MusicStyle.gap
-                        anchors.rightMargin: MusicStyle.gap
-                        spacing: MusicStyle.gapSmall
-                        MusicIcon {
-                            symbol: "schedule"
-                            size: MusicStyle.iconNormal
-                            color: MusicStyle.colSubtext
-                        }
-                        MusicText {
-                            Layout.fillWidth: true
-                            text: modelData.title || ""
-                            textFormat: Text.PlainText
-                            elide: Text.ElideRight
-                            color: MusicStyle.colOnSurface
-                            font.pixelSize: MusicStyle.textLabelSize
-                        }
-                        MusicText {
-                            text: Translation.tr("Queued") + " · " + root.kindLabel(modelData.kind)
-                            color: MusicStyle.colSubtext
-                            font.pixelSize: MusicStyle.textCaptionSize
-                        }
-                    }
-                }
-            }
+            showQueue: true
+            showViewButton: false
         }
 
         Item { width: 1; height: MusicStyle.gapSmall }

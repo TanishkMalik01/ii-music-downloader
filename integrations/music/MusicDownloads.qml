@@ -9,8 +9,10 @@ import qs.services
 import qs.music
 
 // Direct download manager for ii Music (single songs, albums, and playlists).
-// Reads and writes shared preferences directly in the extension's own config file:
-// ~/.config/illogical-impulse/extensions/music-downloader.json (edited in Settings -> Hyprland -> Extensions).
+// Reads options schema from scripts/ytmusic/download_options.json (single source of truth
+// shared with download_music.py and extension Settings), reads/writes preferences in
+// ~/.config/illogical-impulse/extensions/music-downloader.json,
+// and reuses shell MediaDownloaderService network options (proxy, rateLimit, extraArgs).
 Singleton {
     id: root
 
@@ -20,25 +22,91 @@ Singleton {
     readonly property string toastGroup: "music-download"
     readonly property int maxCollectionPages: 25
     readonly property int maxCollectionTracks: 1000
-    readonly property real lowSpaceReserveBytes: 200 * 1024 * 1024
-    readonly property real defaultTrackSeconds: 210
+    readonly property string schemaPath: FileUtils.trimFileProtocol(`${Directories.scriptPath}/ytmusic/download_options.json`)
+    readonly property string historyPath: FileUtils.trimFileProtocol(`${Directories.appsState}/music-downloads-history.json`)
+    readonly property int maxHistoryEntries: 200
 
+    readonly property FileView schemaFile: FileView {
+        id: schemaFile
+        path: root.schemaPath
+        blockLoading: true
+        printErrors: false
+    }
+
+    readonly property var schema: {
+        try {
+            const parsed = JSON.parse(schemaFile.text());
+            if (parsed && parsed.defaults && Array.isArray(parsed.audioFormats) && Array.isArray(parsed.videoResolutions))
+                return parsed;
+        } catch (_) {}
+        return {
+            defaults: {
+                configured: false,
+                mediaType: "audio",
+                audioFormat: "mp3",
+                audioBitrate: 320,
+                videoResolution: 720,
+                organization: "subfolder",
+                writeM3u: false,
+                embedMetadata: true,
+                embedCoverArt: true
+            },
+            mediaTypes: [{ id: "audio", label: "Audio only", icon: "audiotrack" }, { id: "video", label: "Video (MP4)", icon: "movie" }],
+            audioFormats: [{ id: "mp3", label: "MP3", lossy: true, vbrBytesPerSec: 30625 }],
+            audioBitrates: [{ value: 0, label: "Best" }, { value: 320, label: "320 kbps" }, { value: 192, label: "192 kbps" }, { value: 128, label: "128 kbps" }],
+            videoResolutions: [{ value: 720, label: "720p", bytesPerSec: 250000 }],
+            organizations: [{ id: "subfolder", label: "Subfolder per collection", icon: "create_new_folder" }, { id: "flat", label: "Flat folder", icon: "folder" }],
+            lowSpaceReserveBytes: 200 * 1024 * 1024,
+            minFreeBytes: 10 * 1024 * 1024,
+            defaultTrackSeconds: 210
+        };
+    }
+
+    readonly property var defaults: root.schema.defaults
+    readonly property var mediaTypeOptions: root.schema.mediaTypes
+    readonly property var audioFormatOptions: root.schema.audioFormats
+    readonly property var audioBitrateOptions: root.schema.audioBitrates
+    readonly property var videoResolutionOptions: root.schema.videoResolutions
+    readonly property var organizationOptions: root.schema.organizations
+    readonly property real lowSpaceReserveBytes: Number(root.schema.lowSpaceReserveBytes || 200 * 1024 * 1024)
+    readonly property real defaultTrackSeconds: Number(root.schema.defaultTrackSeconds || 210)
+
+    readonly property var validMediaTypes: root.mediaTypeOptions.map(o => String(o.id))
+    readonly property var validAudioFormats: root.audioFormatOptions.map(o => String(o.id))
+    readonly property var validBitrates: root.audioBitrateOptions.map(o => Number(o.value))
+    readonly property var validVideoResolutions: root.videoResolutionOptions.map(o => Number(o.value))
+    readonly property var validOrganizations: root.organizationOptions.map(o => String(o.id))
+
+    property int _prefsRev: 0
+    Connections {
+        target: Config
+        function onOptionsChanged() { root._prefsRev++; }
+    }
     property var _extPrefs: ({})
     property string _pendingSaveJson: ""
     property bool _savingConfig: false
-
     readonly property var rawPrefs: root._extPrefs ?? ({})
-    readonly property bool configured: Boolean(rawPrefs.configured)
+    readonly property var networkPrefs: {
+        void root._prefsRev;
+        const md = Config.options?.mediaDownloader ?? ({});
+        return {
+            proxy: String(md.proxy || "").trim(),
+            rateLimit: Math.max(0, Number(md.rateLimit || 0) || 0),
+            extraArgs: String(md.extraArgs || "").trim()
+        };
+    }
+
+    readonly property bool configured: rawPrefs.configured === undefined ? Boolean(defaults.configured) : Boolean(rawPrefs.configured)
     readonly property string path: String(rawPrefs.path || "").trim() || defaultPath
-    readonly property string mediaType: rawPrefs.mediaType === "video" ? "video" : "audio"
-    readonly property string audioFormat: ["mp3", "m4a", "opus", "ogg", "flac", "best"].includes(rawPrefs.audioFormat)
-        ? rawPrefs.audioFormat : "mp3"
-    readonly property int audioBitrate: [0, 128, 192, 320].includes(Number(rawPrefs.audioBitrate))
-        ? Number(rawPrefs.audioBitrate) : 320
-    readonly property string organization: rawPrefs.organization === "flat" ? "flat" : "subfolder"
-    readonly property bool writeM3u: Boolean(rawPrefs.writeM3u)
-    readonly property bool embedMetadata: rawPrefs.embedMetadata === undefined ? true : Boolean(rawPrefs.embedMetadata)
-    readonly property bool embedCoverArt: rawPrefs.embedCoverArt === undefined ? true : Boolean(rawPrefs.embedCoverArt)
+    readonly property string mediaType: validMediaTypes.includes(rawPrefs.mediaType) ? rawPrefs.mediaType : defaults.mediaType
+    readonly property string audioFormat: validAudioFormats.includes(rawPrefs.audioFormat) ? rawPrefs.audioFormat : defaults.audioFormat
+    readonly property int audioBitrate: validBitrates.includes(Number(rawPrefs.audioBitrate)) ? Number(rawPrefs.audioBitrate) : Number(defaults.audioBitrate)
+    readonly property int videoResolution: rawPrefs.videoResolution !== undefined && validVideoResolutions.includes(Number(rawPrefs.videoResolution))
+        ? Number(rawPrefs.videoResolution) : Number(defaults.videoResolution)
+    readonly property string organization: validOrganizations.includes(rawPrefs.organization) ? rawPrefs.organization : defaults.organization
+    readonly property bool writeM3u: rawPrefs.writeM3u === undefined ? Boolean(defaults.writeM3u) : Boolean(rawPrefs.writeM3u)
+    readonly property bool embedMetadata: rawPrefs.embedMetadata === undefined ? Boolean(defaults.embedMetadata) : Boolean(rawPrefs.embedMetadata)
+    readonly property bool embedCoverArt: rawPrefs.embedCoverArt === undefined ? Boolean(defaults.embedCoverArt) : Boolean(rawPrefs.embedCoverArt)
 
     property var pendingSetupItem: null
     property var pendingSetupTracks: null
@@ -65,28 +133,27 @@ Singleton {
     property real _activeTotalBytes: 0
     property bool _activeCancelled: false
     property bool _activeGotTerminalEvent: false
+    property bool _activeHistoryRecorded: false
     property string _activePayload: ""
+    property bool _shuttingDown: false
 
-    // Disk probe queue (single lightweight stdlib Process, never drops overlapping probes)
+    // FIFO disk probe queue so rapid download requests never overwrite each other.
     property var _diskCallback: null
-    property var _pendingDiskProbe: null
+    property var _diskQueue: []
 
     readonly property bool busy: resolving || isDownloading
     readonly property int queuedCount: jobQueue.length
     readonly property int activeCount: (isDownloading ? 1 : 0) + jobQueue.length
-    readonly property string historyPath: FileUtils.trimFileProtocol(`${Directories.appsState}/music-downloads-history.json`)
-    readonly property int maxHistoryEntries: 200
 
     property var history: []
     property string _pendingHistoryJson: ""
 
     signal setupRequested(var item, var prefs, var initialTracks, bool resolvingTracks)
     signal setupTracksReady(var tracks, bool failed)
-    signal panelRequested()
     signal downloadFinished()
 
     function openPanel(): void {
-        root.panelRequested();
+        MusicNav.go("history", { tab: "downloads" });
     }
 
     function _loadHistoryText(raw: string): void {
@@ -101,14 +168,24 @@ Singleton {
         } catch (_) {}
     }
 
-    function _saveHistory(): void {
-        root._pendingHistoryJson = JSON.stringify(root.history.slice(0, root.maxHistoryEntries), null, 2) + "\n";
+    function _saveHistory(syncDirect): void {
+        const json = JSON.stringify(root.history.slice(0, root.maxHistoryEntries), null, 2) + "\n";
+        root._pendingHistoryJson = json;
+        if (syncDirect) {
+            // Best-effort synchronous write during shutdown / Qt.quit().
+            historyFile.setText(json);
+            root._pendingHistoryJson = "";
+            return;
+        }
         if (!historyDirProc.running)
             historyDirProc.running = true;
     }
 
-    function _recordHistory(job, status, downloaded, skipped, failed, total, bytes, targetDir, error): void {
+    function _recordHistory(job, status, downloaded, skipped, failed, total, bytes, targetDir, error, syncDirect): void {
         if (!job) return;
+        const fmt = job.prefs?.mediaType === "video"
+            ? (Number(job.prefs?.videoResolution) > 0 ? "MP4 " + Number(job.prefs.videoResolution) + "p" : "MP4")
+            : String(job.prefs?.audioFormat || "mp3").toUpperCase();
         const entry = {
             id: job.id || Date.now(),
             kind: String(job.kind || "song"),
@@ -120,23 +197,24 @@ Singleton {
             total: Number(total || (job.tracks ? job.tracks.length : 1)),
             bytes: Number(bytes || 0),
             targetDir: String(targetDir || root._activeTargetDir || root.path),
-            format: job.prefs?.mediaType === "video" ? "MP4" : String(job.prefs?.audioFormat || "mp3").toUpperCase(),
+            format: fmt,
             error: String(error || ""),
             at: Date.now()
         };
         root.history = [entry].concat(root.history).slice(0, root.maxHistoryEntries);
-        root._saveHistory();
+        root._saveHistory(Boolean(syncDirect));
     }
 
     function clearHistory(): void {
         root.history = [];
-        root._saveHistory();
+        root._saveHistory(false);
     }
 
     readonly property FileView historyFile: FileView {
         id: historyFile
         path: root.historyPath
         blockLoading: true
+        blockWrites: true
         atomicWrites: true
         printErrors: false
         onLoaded: root._loadHistoryText(text())
@@ -195,6 +273,17 @@ Singleton {
         root._loadHistoryText(historyFile.text());
     }
 
+    function isLossyFormat(formatId): bool {
+        const entry = root.audioFormatOptions.find(o => String(o.id) === String(formatId));
+        return entry ? Boolean(entry.lossy) : false;
+    }
+
+    function formatLabel(optionsList, targetValue, valueKey): string {
+        const key = valueKey || "id";
+        const found = (optionsList || []).find(o => String(o[key]) === String(targetValue));
+        return found ? Translation.tr(String(found.label)) : String(targetValue);
+    }
+
     function currentPrefs() {
         return {
             configured: root.configured,
@@ -202,6 +291,7 @@ Singleton {
             mediaType: root.mediaType,
             audioFormat: root.audioFormat,
             audioBitrate: root.audioBitrate,
+            videoResolution: root.videoResolution,
             organization: root.organization,
             writeM3u: root.writeM3u,
             embedMetadata: root.embedMetadata,
@@ -209,62 +299,59 @@ Singleton {
         };
     }
 
-    function savePreferences(prefs): void {
-        if (!prefs)
-            return;
-        const cleanPath = String(prefs.path || "").trim() || root.defaultPath;
-        const cleanType = prefs.mediaType === "video" ? "video" : "audio";
-        const cleanFormat = ["mp3", "m4a", "opus", "ogg", "flac", "best"].includes(prefs.audioFormat)
-            ? prefs.audioFormat : "mp3";
-        const cleanBitrate = [0, 128, 192, 320].includes(Number(prefs.audioBitrate))
-            ? Number(prefs.audioBitrate) : 320;
-        const cleanOrg = prefs.organization === "flat" ? "flat" : "subfolder";
-        const updates = {
-            configured: Boolean(prefs.configured),
-            path: cleanPath,
-            mediaType: cleanType,
-            audioFormat: cleanFormat,
-            audioBitrate: cleanBitrate,
-            organization: cleanOrg,
-            writeM3u: Boolean(prefs.writeM3u),
-            embedMetadata: Boolean(prefs.embedMetadata),
-            embedCoverArt: Boolean(prefs.embedCoverArt)
-        };
-        root._extPrefs = updates;
-        root._pendingSaveJson = JSON.stringify(updates, null, 2) + "\n";
-        root._savingConfig = true;
-        if (!configDirProc.running)
-            configDirProc.running = true;
-    }
-
-    function setPreference(key: string, value): void {
-        const next = root.currentPrefs();
+    function _sanitizePrefValue(key: string, value) {
         switch (key) {
         case "configured":
         case "writeM3u":
         case "embedMetadata":
         case "embedCoverArt":
-            next[key] = Boolean(value);
-            break;
+            return Boolean(value);
         case "path":
-            next.path = String(value || "").trim() || root.defaultPath;
-            break;
+            return String(value || "").trim() || root.defaultPath;
         case "mediaType":
-            next.mediaType = value === "video" ? "video" : "audio";
-            break;
+            return root.validMediaTypes.includes(value) ? value : root.defaults.mediaType;
         case "audioFormat":
-            next.audioFormat = ["mp3", "m4a", "opus", "ogg", "flac", "best"].includes(value) ? value : "mp3";
-            break;
+            return root.validAudioFormats.includes(value) ? value : root.defaults.audioFormat;
         case "audioBitrate":
-            next.audioBitrate = [0, 128, 192, 320].includes(Number(value)) ? Number(value) : 320;
-            break;
+            return root.validBitrates.includes(Number(value)) ? Number(value) : Number(root.defaults.audioBitrate);
+        case "videoResolution":
+            return root.validVideoResolutions.includes(Number(value)) ? Number(value) : Number(root.defaults.videoResolution);
         case "organization":
-            next.organization = value === "flat" ? "flat" : "subfolder";
-            break;
+            return root.validOrganizations.includes(value) ? value : root.defaults.organization;
         default:
-            return;
+            return undefined;
         }
-        root.savePreferences(next);
+    }
+
+    function _persistPrefs(nextPrefs): void {
+        root._extPrefs = nextPrefs;
+        root._pendingSaveJson = JSON.stringify(nextPrefs, null, 2) + "\n";
+        root._savingConfig = true;
+        if (!configDirProc.running)
+            configDirProc.running = true;
+    }
+
+    function savePreferences(prefs): void {
+        if (!prefs)
+            return;
+        const keys = ["configured", "path", "mediaType", "audioFormat", "audioBitrate", "videoResolution", "organization", "writeM3u", "embedMetadata", "embedCoverArt"];
+        const next = Object.assign({}, root.currentPrefs());
+        for (let i = 0; i < keys.length; i++) {
+            const key = keys[i];
+            const clean = root._sanitizePrefValue(key, prefs[key]);
+            if (clean !== undefined)
+                next[key] = clean;
+        }
+        root._persistPrefs(next);
+    }
+
+    function setPreference(key: string, value): void {
+        const clean = root._sanitizePrefValue(key, value);
+        if (clean === undefined)
+            return;
+        const next = Object.assign({}, root.currentPrefs());
+        next[key] = clean;
+        root._persistPrefs(next);
     }
 
     function isOnlineVideoId(id): bool {
@@ -331,8 +418,9 @@ Singleton {
     function estimateTrackBytes(track, prefs): real {
         const p = prefs || root.currentPrefs();
         const mediaType = p.mediaType === "video" ? "video" : "audio";
-        const audioFormat = String(p.audioFormat || "mp3");
-        const audioBitrate = Number(p.audioBitrate ?? 320);
+        const audioFormat = String(p.audioFormat || root.defaults.audioFormat);
+        const audioBitrate = Number(p.audioBitrate ?? root.defaults.audioBitrate);
+        const videoResolution = Number(p.videoResolution ?? root.defaults.videoResolution);
         const embedCover = p.embedCoverArt === undefined ? true : Boolean(p.embedCoverArt);
         const dur = root.trackDurationSeconds(track);
         const seconds = dur > 0 ? dur : root.defaultTrackSeconds;
@@ -340,27 +428,22 @@ Singleton {
         let bytesPerSec = 40000;
         let margin = 1.02;
         if (mediaType === "video") {
-            bytesPerSec = 225000; // ~1.8 Mbps typical MP4 music video + audio
-            margin = 1.1;
-        } else if (audioFormat === "flac") {
-            bytesPerSec = 112500; // ~900 kbps average lossless music
-            margin = 1.08;
-        } else if (audioFormat === "best") {
-            bytesPerSec = 20000; // ~160 kbps typical YouTube Opus/AAC
-            margin = 1.08;
-        } else if (audioBitrate > 0) {
-            bytesPerSec = (audioBitrate * 1000) / 8;
-            margin = 1.02;
+            const resEntry = root.videoResolutionOptions.find(o => Number(o.value) === videoResolution)
+                || root.videoResolutionOptions.find(o => Number(o.value) === Number(root.defaults.videoResolution));
+            bytesPerSec = Number(resEntry?.bytesPerSec || 250000);
+            margin = 1.15;
         } else {
-            // Best VBR estimate per lossy codec
-            switch (audioFormat) {
-            case "mp3": bytesPerSec = 30625; break; // ~245 kbps
-            case "m4a": bytesPerSec = 24000; break; // ~192 kbps
-            case "ogg": bytesPerSec = 24000; break; // ~192 kbps
-            case "opus": bytesPerSec = 20000; break; // ~160 kbps
-            default: bytesPerSec = 24000; break;
+            const fmtEntry = root.audioFormatOptions.find(o => String(o.id) === audioFormat);
+            if (fmtEntry && !fmtEntry.lossy) {
+                bytesPerSec = Number(fmtEntry.bytesPerSec || 20000);
+                margin = 1.08;
+            } else if (audioBitrate > 0) {
+                bytesPerSec = (audioBitrate * 1000) / 8;
+                margin = 1.02;
+            } else {
+                bytesPerSec = Number(fmtEntry?.vbrBytesPerSec || 24000);
+                margin = 1.08;
             }
-            margin = 1.08;
         }
         const overhead = embedCover ? 262144 : 16384;
         return Math.round((seconds * bytesPerSec + overhead) * margin);
@@ -402,7 +485,7 @@ Singleton {
         const target = String(dirPath || root.path).trim() || root.defaultPath;
         const callback = typeof cb === "function" ? cb : null;
         if (diskProc.running) {
-            root._pendingDiskProbe = { path: target, cb: callback };
+            root._diskQueue = root._diskQueue.concat([{ path: target, cb: callback }]);
             return;
         }
         root._diskCallback = callback;
@@ -435,10 +518,21 @@ Singleton {
         const kind = item.type === "album" ? "album" : "playlist";
         const collectionId = String(kind === "album" ? item.browseId : (item.playlistId || item.id || "")).trim();
         const title = String(item.title || (kind === "album" ? Translation.tr("Album") : Translation.tr("Playlist"))).trim();
-        root._fetchAllTracks(kind, collectionId, title, "", [], 0, tracks => {
+        root._fetchAllTracks(kind, collectionId, title, "", [], 0, (tracks, partial, capped) => {
             if (seq !== root._setupSeq)
                 return;
             root.pendingSetupTracks = Array.isArray(tracks) ? tracks : [];
+            if (partial) {
+                MusicStore.toast(
+                    Translation.tr("Only loaded %1 songs from “%2” (some pages failed)").arg(root.pendingSetupTracks.length).arg(title),
+                    "warning", "info", "", null, root.toastGroup
+                );
+            } else if (capped) {
+                MusicStore.toast(
+                    Translation.tr("Only loaded the first %1 songs from “%2”").arg(root.pendingSetupTracks.length).arg(title),
+                    "warning", "info", "", null, root.toastGroup
+                );
+            }
             root.setupTracksReady(root.pendingSetupTracks, false);
         }, true, () => {
             if (seq !== root._setupSeq)
@@ -471,19 +565,59 @@ Singleton {
         Quickshell.execDetached(["sh", "-c", 'exec 9>&-; mkdir -p -- "$1" && xdg-open "$1"', "sh", target]);
     }
 
-    function cancel(): void {
-        root.jobQueue = [];
+    // Cancels only the active download; queued jobs continue next.
+    function cancelCurrent(): void {
         if (worker.running) {
             root._activeCancelled = true;
-            worker.signal(2); // SIGINT -> download_music.py cleans up .part files and exits
+            worker.signal(2); // SIGINT -> worker cleans up temp dir and emits cancelled
         } else if (root.activeJob) {
+            const job = root.activeJob;
             root.activeJob = null;
             root.isDownloading = false;
+            if (!root._activeHistoryRecorded) {
+                root._activeHistoryRecorded = true;
+                root._recordHistory(job, "cancelled", root._activeDownloaded, root._activeSkipped, root._activeFailed, root.totalTracks, root._activeTotalBytes, root._activeTargetDir, "", false);
+            }
+            Qt.callLater(() => root._startNextIfQueued());
         }
     }
 
+    function clearQueue(): void {
+        if (root.jobQueue.length === 0) return;
+        root.jobQueue = [];
+        MusicStore.toast(Translation.tr("Download queue cleared"), "clear_all", "info", "", null, root.toastGroup);
+    }
+
+    function cancelAll(): void {
+        root.jobQueue = [];
+        root.cancelCurrent();
+    }
+
+    function cancel(): void {
+        root.cancelCurrent();
+    }
+
     function shutdown(): void {
-        root.cancel();
+        if (root._shuttingDown) return;
+        root._shuttingDown = true;
+        root._diskQueue = [];
+        root.jobQueue = [];
+        const job = root.activeJob;
+        if (job && !root._activeGotTerminalEvent && !root._activeHistoryRecorded) {
+            root._activeCancelled = true;
+            root._activeHistoryRecorded = true;
+            root._recordHistory(
+                job, "cancelled",
+                root._activeDownloaded, root._activeSkipped, root._activeFailed,
+                root.totalTracks, root._activeTotalBytes, root._activeTargetDir, "", true
+            );
+            if (root._activeDownloaded > 0)
+                root.downloadFinished();
+        }
+        if (worker.running) {
+            root._activeCancelled = true;
+            worker.signal(2);
+        }
     }
 
     function _trackPayload(item, index, total, fallbackAlbum) {
@@ -522,6 +656,7 @@ Singleton {
                     title: title,
                     tracks: payloadTracks,
                     prefs: prefs,
+                    network: Object.assign({}, root.networkPrefs),
                     estimatedBytes: est.bytes,
                     freeBytes: freeBytes
                 });
@@ -582,7 +717,7 @@ Singleton {
         }
         root.resolving = true;
         MusicStore.toast(Translation.tr("Preparing download of “%1”…").arg(title), "download", "info", "", null, root.toastGroup);
-        root._fetchAllTracks(kind, collectionId, title, "", [], 0, tracks => {
+        root._fetchAllTracks(kind, collectionId, title, "", [], 0, (tracks, partial, capped) => {
             root.resolving = false;
             if (!tracks || tracks.length === 0) {
                 MusicStore.toast(
@@ -591,19 +726,32 @@ Singleton {
                 );
                 return;
             }
+            if (partial) {
+                MusicStore.toast(
+                    Translation.tr("Could not load the rest of “%1” — downloading %2 songs loaded so far").arg(title).arg(tracks.length),
+                    "warning", "info", "", null, root.toastGroup
+                );
+            } else if (capped) {
+                MusicStore.toast(
+                    Translation.tr("“%1” exceeded the download limit — downloading the first %2 songs").arg(title).arg(tracks.length),
+                    "warning", "info", "", null, root.toastGroup
+                );
+            }
             root._checkSpaceAndEnqueue(item, kind, title, tracks, prefsSnapshot, Boolean(skipLowPrompt));
-        }, false, null);
+        }, false, () => {
+            root.resolving = false;
+        });
     }
 
     function _fetchAllTracks(kind, collectionId, title, cursor, acc, pageNum, doneCb, silent, failCb): void {
         if (pageNum >= root.maxCollectionPages || acc.length >= root.maxCollectionTracks) {
-            doneCb(acc);
+            doneCb(acc, false, true);
             return;
         }
         MusicStore.backend.browse(kind, { id: collectionId }, "", cursor, result => {
             if (!result?.ok) {
                 if (acc.length > 0) {
-                    doneCb(acc);
+                    doneCb(acc, true, false);
                 } else {
                     if (!silent) {
                         const reason = MusicPlayer.describeError({ kind: result?.error || "" }) || Translation.tr("could not load track list");
@@ -611,7 +759,6 @@ Singleton {
                             Translation.tr("Could not download “%1”: %2").arg(title).arg(reason),
                             "error", "error", "", null, root.toastGroup
                         );
-                        root.resolving = false;
                     }
                     if (typeof failCb === "function")
                         failCb();
@@ -621,19 +768,24 @@ Singleton {
             const data = result.data;
             const list = Array.isArray(data) ? data : (data?.tracks || data?.items || []);
             const nextAcc = acc.slice();
+            let hitTrackCap = false;
             for (const row of list) {
                 if (row && root.isOnlineVideoId(row.videoId) && MusicSources.sourceKindOf(row.videoId) === "online") {
-                    nextAcc.push(row);
-                    if (nextAcc.length >= root.maxCollectionTracks)
+                    if (nextAcc.length >= root.maxCollectionTracks) {
+                        hitTrackCap = true;
                         break;
+                    }
+                    nextAcc.push(row);
                 }
             }
             const nextCursor = String(result.cursor || data?.cursor || "").trim();
             const hasMore = data?.hasMore !== false && nextCursor.length > 0 && nextCursor !== cursor;
-            if (hasMore && nextAcc.length < root.maxCollectionTracks && pageNum + 1 < root.maxCollectionPages) {
-                root._fetchAllTracks(kind, collectionId, title, nextCursor, nextAcc, pageNum + 1, doneCb);
+            if (hitTrackCap) {
+                doneCb(nextAcc, false, true);
+            } else if (hasMore && pageNum + 1 < root.maxCollectionPages) {
+                root._fetchAllTracks(kind, collectionId, title, nextCursor, nextAcc, pageNum + 1, doneCb, silent, failCb);
             } else {
-                doneCb(nextAcc);
+                doneCb(nextAcc, false, hasMore && pageNum + 1 >= root.maxCollectionPages);
             }
         });
     }
@@ -664,11 +816,13 @@ Singleton {
         root._activeTotalBytes = 0;
         root._activeCancelled = false;
         root._activeGotTerminalEvent = false;
+        root._activeHistoryRecorded = false;
         root._activePayload = JSON.stringify({
             kind: job.kind,
             title: job.title,
             tracks: job.tracks,
-            prefs: job.prefs
+            prefs: job.prefs,
+            network: job.network || root.networkPrefs
         }) + "\n";
 
         const sizeNote = (job.estimatedBytes > 0)
@@ -681,14 +835,14 @@ Singleton {
             MusicStore.toast(
                 Translation.tr("Downloading “%1”%2…").arg(job.title).arg(sizeNote),
                 "downloading", "info",
-                Translation.tr("Cancel"), () => root.cancel(),
+                Translation.tr("Cancel"), () => root.cancelCurrent(),
                 root.toastGroup
             );
         } else {
             MusicStore.toast(
                 Translation.tr("Downloading %1 songs from “%2”%3…").arg(job.tracks.length).arg(job.title).arg(sizeNote),
                 "downloading", "info",
-                Translation.tr("Cancel"), () => root.cancel(),
+                Translation.tr("Cancel"), () => root.cancelCurrent(),
                 root.toastGroup
             );
         }
@@ -696,7 +850,7 @@ Singleton {
     }
 
     function _startNextIfQueued(): void {
-        if (root.jobQueue.length === 0)
+        if (root._shuttingDown || root.jobQueue.length === 0)
             return;
         const nextJob = root.jobQueue[0];
         root.jobQueue = root.jobQueue.slice(1);
@@ -738,7 +892,7 @@ Singleton {
                 MusicStore.toast(
                     Translation.tr("Downloading %1/%2: %3").arg(root.currentIndex + 1).arg(root.totalTracks).arg(root.currentTrackTitle),
                     "downloading", "info",
-                    Translation.tr("Cancel"), () => root.cancel(),
+                    Translation.tr("Cancel"), () => root.cancelCurrent(),
                     root.toastGroup
                 );
             }
@@ -771,7 +925,10 @@ Singleton {
             const savedNote = savedBytes > 0 ? " (" + root.formatBytes(savedBytes) + ")" : "";
             const okCount = dl + sk;
             const histStatus = okCount === 0 ? "failed" : (fl > 0 ? "partial" : (sk > 0 && dl === 0 ? "skipped" : "done"));
-            root._recordHistory(job, histStatus, dl, sk, fl, tot, savedBytes, targetDir, "");
+            if (!root._activeHistoryRecorded) {
+                root._activeHistoryRecorded = true;
+                root._recordHistory(job, histStatus, dl, sk, fl, tot, savedBytes, targetDir, "", false);
+            }
             if (dl > 0)
                 root.downloadFinished();
 
@@ -814,7 +971,11 @@ Singleton {
             }
         } else if (ev === "cancelled") {
             root._activeGotTerminalEvent = true;
-            root._recordHistory(job, "cancelled", root._activeDownloaded, root._activeSkipped, root._activeFailed, root.totalTracks, root._activeTotalBytes, root._activeTargetDir, "");
+            const savedBytes = Number(msg.totalBytes ?? root._activeTotalBytes ?? 0);
+            if (!root._activeHistoryRecorded) {
+                root._activeHistoryRecorded = true;
+                root._recordHistory(job, "cancelled", root._activeDownloaded, root._activeSkipped, root._activeFailed, root.totalTracks, savedBytes, root._activeTargetDir, "", false);
+            }
             if (root._activeDownloaded > 0)
                 root.downloadFinished();
             MusicStore.toast(
@@ -824,7 +985,10 @@ Singleton {
         } else if (ev === "error") {
             root._activeGotTerminalEvent = true;
             const errText = root._errorLabel(String(msg.reason || ""));
-            root._recordHistory(job, "failed", root._activeDownloaded, root._activeSkipped, Math.max(1, root._activeFailed), root.totalTracks, root._activeTotalBytes, root._activeTargetDir, errText);
+            if (!root._activeHistoryRecorded) {
+                root._activeHistoryRecorded = true;
+                root._recordHistory(job, "failed", root._activeDownloaded, root._activeSkipped, Math.max(1, root._activeFailed), root.totalTracks, root._activeTotalBytes, root._activeTargetDir, errText, false);
+            }
             MusicStore.toast(
                 Translation.tr("Could not download “%1” (%2)").arg(job.title).arg(errText),
                 "error", "error", "", null, root.toastGroup
@@ -848,9 +1012,9 @@ Singleton {
             root._diskCallback = null;
             if (typeof cb === "function")
                 cb(result);
-            if (root._pendingDiskProbe) {
-                const next = root._pendingDiskProbe;
-                root._pendingDiskProbe = null;
+            if (root._diskQueue.length > 0 && !root._shuttingDown) {
+                const next = root._diskQueue[0];
+                root._diskQueue = root._diskQueue.slice(1);
                 Qt.callLater(() => root.probeDisk(next.path, next.cb));
             }
         }
@@ -871,19 +1035,38 @@ Singleton {
             const job = root.activeJob;
             const gotTerminal = root._activeGotTerminalEvent;
             const cancelled = root._activeCancelled;
+            const recorded = root._activeHistoryRecorded;
+            const dl = root._activeDownloaded;
+            const sk = root._activeSkipped;
+            const fl = root._activeFailed;
+            const bytes = root._activeTotalBytes;
+            const targetDir = root._activeTargetDir;
+            const total = root.totalTracks;
+
             root.activeJob = null;
             root.isDownloading = false;
             root._activePayload = "";
             root._activeCancelled = false;
             root._activeGotTerminalEvent = false;
+            root._activeHistoryRecorded = false;
+
             if (job && !gotTerminal) {
-                if (cancelled) {
-                    MusicStore.toast(Translation.tr("Download cancelled"), "cancel", "info", "", null, root.toastGroup);
-                } else if (code !== 0) {
-                    MusicStore.toast(
-                        Translation.tr("Could not download “%1”").arg(job.title),
-                        "error", "error", "", null, root.toastGroup
-                    );
+                if (!recorded) {
+                    const status = cancelled ? "cancelled" : "failed";
+                    const errText = cancelled ? "" : Translation.tr("Worker exited unexpectedly");
+                    root._recordHistory(job, status, dl, sk, cancelled ? fl : Math.max(1, fl), total, bytes, targetDir, errText, false);
+                }
+                if (dl > 0)
+                    root.downloadFinished();
+                if (!root._shuttingDown) {
+                    if (cancelled) {
+                        MusicStore.toast(Translation.tr("Download cancelled"), "cancel", "info", "", null, root.toastGroup);
+                    } else if (code !== 0 || !gotTerminal) {
+                        MusicStore.toast(
+                            Translation.tr("Could not download “%1”").arg(job.title),
+                            "error", "error", "", null, root.toastGroup
+                        );
+                    }
                 }
             }
             Qt.callLater(() => root._startNextIfQueued());

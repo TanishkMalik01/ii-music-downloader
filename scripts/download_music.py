@@ -3,6 +3,9 @@
 
 Reads a single JSON job object from stdin and emits JSONL progress events on stdout.
 Uses the pinned ii-music uv environment (yt-dlp, mutagen) and system ffmpeg.
+Downloads and converts inside an isolated per-track temporary directory inside targetDir
+before atomically moving the finished file into place, so cancelled/failed runs never
+leave partial files or touch existing user sidecar images.
 Never logs cookies, session headers, or signed stream URLs.
 """
 
@@ -11,13 +14,16 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import signal
 import sys
+import tempfile
 import unicodedata
 from pathlib import Path
 from typing import Any
 
 from yt_dlp import YoutubeDL
+import yt_dlp
 from yt_dlp.utils import DownloadError
 
 import signed_audio
@@ -27,15 +33,44 @@ try:
 except ImportError:  # pragma: no cover
     mutagen = None
 
+OPTIONS_SCHEMA_PATH = Path(__file__).resolve().with_name("download_options.json")
+
+
+def _load_schema() -> dict[str, Any]:
+    return json.loads(OPTIONS_SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
+SCHEMA = _load_schema()
+DEFAULTS: dict[str, Any] = dict(SCHEMA["defaults"])
+VALID_MEDIA_TYPES = {entry["id"] for entry in SCHEMA["mediaTypes"]}
+VALID_AUDIO_FORMATS = {entry["id"] for entry in SCHEMA["audioFormats"]}
+VALID_BITRATES = {int(entry["value"]) for entry in SCHEMA["audioBitrates"]}
+VALID_VIDEO_RESOLUTIONS = {int(entry["value"]) for entry in SCHEMA["videoResolutions"]}
+VALID_ORGANIZATIONS = {entry["id"] for entry in SCHEMA["organizations"]}
+MIN_FREE_BYTES = int(SCHEMA.get("minFreeBytes", 10 * 1024 * 1024))
+
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
-VALID_MEDIA_TYPES = {"audio", "video"}
-VALID_AUDIO_FORMATS = {"mp3", "m4a", "opus", "ogg", "flac", "best"}
-VALID_BITRATES = {0, 128, 192, 320}
-VALID_ORGANIZATIONS = {"subfolder", "flat"}
 AUDIO_EXTS = {".mp3", ".m4a", ".opus", ".ogg", ".flac", ".webm", ".aac", ".mka", ".wav"}
-THUMB_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 BAD_FILENAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 WHITESPACE_RE = re.compile(r"\s+")
+
+# Keys from MediaDownloaderService extraArgs that must never override the worker contract.
+BLOCKED_EXTRA_OPT_KEYS = {
+    "outtmpl",
+    "paths",
+    "ignoreconfig",
+    "noplaylist",
+    "quiet",
+    "no_warnings",
+    "noprogress",
+    "progress_hooks",
+    "postprocessor_hooks",
+    "postprocessors",
+    "writethumbnail",
+    "format",
+    "merge_output_format",
+    "logger",
+}
 
 _cancelled = False
 
@@ -140,33 +175,60 @@ def find_existing_file(target_dir: Path, stem: str, prefs: dict[str, Any]) -> Pa
     return None
 
 
-def cleanup_sidecars(target_dir: Path, stem: str, *, include_parts: bool = False) -> None:
-    exts = set(THUMB_EXTS)
-    if include_parts:
-        exts.update({".part", ".ytdl", ".temp"})
-    for child in target_dir.iterdir():
-        if not child.is_file():
+def parse_extra_ydl_opts(extra_args: str) -> dict[str, Any]:
+    raw = str(extra_args or "").strip()
+    if not raw:
+        return {}
+    try:
+        tokens = shlex.split(raw)
+    except ValueError:
+        return {}
+    if not tokens:
+        return {}
+    try:
+        base_opts = yt_dlp.parse_options([]).ydl_opts
+        parsed_opts = yt_dlp.parse_options(tokens).ydl_opts
+    except (Exception, SystemExit):
+        return {}
+    overrides: dict[str, Any] = {}
+    for key, value in parsed_opts.items():
+        if key in BLOCKED_EXTRA_OPT_KEYS:
             continue
-        name = child.name
-        if include_parts and (
-            name.startswith(f"{stem}.") and (name.endswith(".part") or name.endswith(".ytdl") or ".part-Frag" in name)
-        ):
-            try:
-                child.unlink()
-            except OSError:
-                pass
-            continue
-        if child.stem == stem and child.suffix.lower() in exts:
-            try:
-                child.unlink()
-            except OSError:
-                pass
+        if base_opts.get(key) != value:
+            overrides[key] = value
+    return overrides
+
+
+def build_video_format_string(video_resolution: int) -> str:
+    if video_resolution > 0:
+        return (
+            f"bestvideo[ext=mp4][height<={video_resolution}]+bestaudio[ext=m4a]/"
+            f"bestvideo[height<={video_resolution}]+bestaudio/"
+            f"best[height<={video_resolution}]/best"
+        )
+    return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/bestvideo+bestaudio/best"
+
+
+def normalize_network(raw: Any) -> dict[str, Any]:
+    src = raw if isinstance(raw, dict) else {}
+    proxy = str(src.get("proxy") or "").strip()
+    try:
+        rate_limit = max(0, int(src.get("rateLimit") or 0))
+    except (TypeError, ValueError):
+        rate_limit = 0
+    extra_args = str(src.get("extraArgs") or "").strip()
+    return {
+        "proxy": proxy,
+        "rateLimit": rate_limit,
+        "extraArgs": extra_args,
+    }
 
 
 def build_ydl_options(
-    target_dir: Path,
+    stage_dir: Path,
     stem: str,
     prefs: dict[str, Any],
+    network: dict[str, Any],
     *,
     allow_cover: bool,
     progress_hook: Any,
@@ -174,14 +236,15 @@ def build_ydl_options(
     media_type = prefs["mediaType"]
     audio_format = prefs["audioFormat"]
     audio_bitrate = prefs["audioBitrate"]
+    video_resolution = prefs["videoResolution"]
     embed_metadata = prefs["embedMetadata"]
     embed_cover = prefs["embedCoverArt"] and allow_cover
 
-    outtmpl = str(target_dir / f"{stem}.%(ext)s")
+    outtmpl = str(stage_dir / f"{stem}.%(ext)s")
     postprocessors: list[dict[str, Any]] = []
 
     if media_type == "video":
-        fmt = "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b"
+        fmt = build_video_format_string(video_resolution)
     elif audio_format == "best":
         fmt = "ba[ext=m4a]/ba[ext=opus]/ba[ext=webm]/ba/b"
         if embed_cover:
@@ -229,20 +292,44 @@ def build_ydl_options(
     }
     if media_type == "video":
         opts["merge_output_format"] = "mp4"
+
+    # Reuse shell MediaDownloaderService network settings (proxy, rate limit, extra args).
+    extra_overrides = parse_extra_ydl_opts(network.get("extraArgs", ""))
+    for key, value in extra_overrides.items():
+        opts[key] = value
+    if network.get("proxy"):
+        opts["proxy"] = network["proxy"]
+    if int(network.get("rateLimit") or 0) > 0:
+        opts["ratelimit"] = int(network["rateLimit"]) * 1024
+
     return opts
 
 
-def locate_downloaded_file(target_dir: Path, stem: str, prefs: dict[str, Any], info: dict[str, Any] | None) -> Path | None:
+def locate_staged_file(stage_dir: Path, stem: str, prefs: dict[str, Any], info: dict[str, Any] | None) -> Path | None:
+    """Locate the finished media file strictly inside stage_dir."""
+    stage_real = stage_dir.resolve()
+
+    def _inside_stage(candidate: Path) -> bool:
+        try:
+            resolved = candidate.resolve()
+            return resolved.parent == stage_real and resolved.is_file() and resolved.stat().st_size > 0
+        except OSError:
+            return False
+
     if isinstance(info, dict):
         requested = info.get("requested_downloads") or []
         for entry in requested:
             fp = entry.get("filepath")
-            if fp and Path(fp).is_file() and Path(fp).stat().st_size > 0:
+            if fp and _inside_stage(Path(fp)):
                 return Path(fp)
         fp = info.get("filepath") or info.get("_filename")
-        if fp and Path(fp).is_file() and Path(fp).stat().st_size > 0:
+        if fp and _inside_stage(Path(fp)):
             return Path(fp)
-    return find_existing_file(target_dir, stem, prefs)
+
+    found = find_existing_file(stage_dir, stem, prefs)
+    if found is not None and _inside_stage(found):
+        return found
+    return None
 
 
 def apply_tags(
@@ -293,9 +380,10 @@ def apply_tags(
 
 def download_single(
     video_id: str,
-    target_dir: Path,
+    stage_dir: Path,
     stem: str,
     prefs: dict[str, Any],
+    network: dict[str, Any],
     *,
     index: int,
     total: int,
@@ -323,7 +411,7 @@ def download_single(
                 last_percent = 100
                 emit("progress", index=index, total=total, percent=100, title=title)
 
-    opts = build_ydl_options(target_dir, stem, prefs, allow_cover=allow_cover, progress_hook=progress_hook)
+    opts = build_ydl_options(stage_dir, stem, prefs, network, allow_cover=allow_cover, progress_hook=progress_hook)
     url = f"https://www.youtube.com/watch?v={video_id}"
 
     if signed:
@@ -339,36 +427,43 @@ def download_single(
         with YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True)
 
-    return locate_downloaded_file(target_dir, stem, prefs, info)
+    return locate_staged_file(stage_dir, stem, prefs, info)
 
 
 def normalize_prefs(raw: dict[str, Any]) -> dict[str, Any]:
     default_path = str(Path.home() / "Music" / "ii-music")
     path_raw = str(raw.get("path") or "").strip() or default_path
-    media_type = str(raw.get("mediaType") or "audio").strip().lower()
+    media_type = str(raw.get("mediaType") or DEFAULTS["mediaType"]).strip().lower()
     if media_type not in VALID_MEDIA_TYPES:
-        media_type = "audio"
-    audio_format = str(raw.get("audioFormat") or "mp3").strip().lower()
+        media_type = DEFAULTS["mediaType"]
+    audio_format = str(raw.get("audioFormat") or DEFAULTS["audioFormat"]).strip().lower()
     if audio_format not in VALID_AUDIO_FORMATS:
-        audio_format = "mp3"
+        audio_format = DEFAULTS["audioFormat"]
     try:
-        audio_bitrate = int(raw.get("audioBitrate", 320))
+        audio_bitrate = int(raw.get("audioBitrate", DEFAULTS["audioBitrate"]))
     except (TypeError, ValueError):
-        audio_bitrate = 320
+        audio_bitrate = int(DEFAULTS["audioBitrate"])
     if audio_bitrate not in VALID_BITRATES:
-        audio_bitrate = 320
-    organization = str(raw.get("organization") or "subfolder").strip().lower()
+        audio_bitrate = int(DEFAULTS["audioBitrate"])
+    try:
+        video_resolution = int(raw.get("videoResolution", DEFAULTS["videoResolution"]))
+    except (TypeError, ValueError):
+        video_resolution = int(DEFAULTS["videoResolution"])
+    if video_resolution not in VALID_VIDEO_RESOLUTIONS:
+        video_resolution = int(DEFAULTS["videoResolution"])
+    organization = str(raw.get("organization") or DEFAULTS["organization"]).strip().lower()
     if organization not in VALID_ORGANIZATIONS:
-        organization = "subfolder"
+        organization = DEFAULTS["organization"]
     return {
         "path": str(Path(path_raw).expanduser()),
         "mediaType": media_type,
         "audioFormat": audio_format,
         "audioBitrate": audio_bitrate,
+        "videoResolution": video_resolution,
         "organization": organization,
-        "writeM3u": bool(raw.get("writeM3u", False)),
-        "embedMetadata": bool(raw.get("embedMetadata", True)),
-        "embedCoverArt": bool(raw.get("embedCoverArt", True)),
+        "writeM3u": bool(raw.get("writeM3u", DEFAULTS["writeM3u"])),
+        "embedMetadata": bool(raw.get("embedMetadata", DEFAULTS["embedMetadata"])),
+        "embedCoverArt": bool(raw.get("embedCoverArt", DEFAULTS["embedCoverArt"])),
     }
 
 
@@ -416,6 +511,15 @@ def write_m3u(target_dir: Path, collection_title: str, entries: list[tuple[Path,
     return str(m3u_path)
 
 
+def _clear_stage(stage_dir: Path) -> None:
+    for child in list(stage_dir.iterdir()):
+        if child.is_file() or child.is_symlink():
+            try:
+                child.unlink()
+            except OSError:
+                pass
+
+
 def run_job(job: dict[str, Any]) -> int:
     kind = str(job.get("kind") or "song").strip().lower()
     if kind not in ("song", "album", "playlist"):
@@ -441,6 +545,7 @@ def run_job(job: dict[str, Any]) -> int:
         return 2
 
     prefs = normalize_prefs(job.get("prefs") if isinstance(job.get("prefs"), dict) else {})
+    network = normalize_network(job.get("network"))
     collection_title = str(job.get("title") or "").strip()
     base_dir = Path(prefs["path"])
     if kind in ("playlist", "album") and prefs["organization"] == "subfolder":
@@ -463,7 +568,6 @@ def run_job(job: dict[str, Any]) -> int:
     last_file = ""
     m3u_entries: list[tuple[Path, dict[str, Any]]] = []
     used_stems: set[str] = set()
-    min_free_bytes = 10 * 1024 * 1024
 
     emit("start", total=total, targetDir=str(target_dir), kind=kind, title=collection_title)
 
@@ -483,84 +587,93 @@ def run_job(job: dict[str, Any]) -> int:
 
         try:
             st = os.statvfs(target_dir)
-            if st.f_bavail * st.f_frsize < min_free_bytes:
+            if st.f_bavail * st.f_frsize < MIN_FREE_BYTES:
                 failed += total - idx
                 emit("trackError", index=idx, total=total, title=title, videoId=vid, reason="no_space", detail="Not enough free disk space")
                 break
         except OSError:
             pass
 
-        file_path: Path | None = None
+        final_path: Path | None = None
         err_reason = "failed"
         err_detail = ""
         signed_tried = False
 
         try:
-            try:
-                file_path = download_single(
-                    vid, target_dir, stem, prefs, index=idx, total=total, title=title, signed=False, allow_cover=True
-                )
-            except (DownloadError, Exception) as first_exc:
-                if _cancelled or isinstance(first_exc, KeyboardInterrupt):
-                    raise
-                err_detail = sanitize_error(first_exc)
-                err_reason = classify_error(err_detail)
-                if err_reason == "age_restricted":
-                    signed_tried = True
-                    try:
-                        file_path = download_single(
-                            vid, target_dir, stem, prefs, index=idx, total=total, title=title, signed=True, allow_cover=True
-                        )
-                    except (DownloadError, RuntimeError, Exception) as signed_exc:
-                        if _cancelled or isinstance(signed_exc, KeyboardInterrupt):
-                            raise
-                        if str(signed_exc) != "no_web_session":
-                            err_detail = sanitize_error(signed_exc)
-                            err_reason = classify_error(err_detail)
-                elif prefs["embedCoverArt"] and ("thumbnail" in err_detail.lower() or "embedthumbnail" in err_detail.lower() or "mutagen" in err_detail.lower()):
-                    # Retry once without thumbnail embedding if YouTube's artwork broke postprocessing.
-                    cleanup_sidecars(target_dir, stem, include_parts=False)
-                    file_path = download_single(
-                        vid, target_dir, stem, prefs, index=idx, total=total, title=title, signed=signed_tried, allow_cover=False
+            # Stage download, conversion, cover art, and tagging inside a temp dir on the same filesystem.
+            # Nothing enters target_dir until the entire pipeline succeeds and os.replace moves the result.
+            with tempfile.TemporaryDirectory(prefix=".ii-dl-", dir=target_dir) as tmp_raw:
+                stage_dir = Path(tmp_raw)
+                staged_file: Path | None = None
+                try:
+                    staged_file = download_single(
+                        vid, stage_dir, stem, prefs, network, index=idx, total=total, title=title, signed=False, allow_cover=True
                     )
+                except (DownloadError, Exception) as first_exc:
+                    if _cancelled or isinstance(first_exc, KeyboardInterrupt):
+                        raise
+                    err_detail = sanitize_error(first_exc)
+                    err_reason = classify_error(err_detail)
+                    if err_reason == "age_restricted":
+                        signed_tried = True
+                        _clear_stage(stage_dir)
+                        try:
+                            staged_file = download_single(
+                                vid, stage_dir, stem, prefs, network, index=idx, total=total, title=title, signed=True, allow_cover=True
+                            )
+                        except (DownloadError, RuntimeError, Exception) as signed_exc:
+                            if _cancelled or isinstance(signed_exc, KeyboardInterrupt):
+                                raise
+                            if str(signed_exc) != "no_web_session":
+                                err_detail = sanitize_error(signed_exc)
+                                err_reason = classify_error(err_detail)
+                    elif prefs["embedCoverArt"] and ("thumbnail" in err_detail.lower() or "embedthumbnail" in err_detail.lower() or "mutagen" in err_detail.lower()):
+                        _clear_stage(stage_dir)
+                        staged_file = download_single(
+                            vid, stage_dir, stem, prefs, network, index=idx, total=total, title=title, signed=signed_tried, allow_cover=False
+                        )
+
+                if staged_file is not None and staged_file.is_file() and staged_file.stat().st_size > 0:
+                    if prefs["embedMetadata"]:
+                        apply_tags(
+                            staged_file,
+                            track,
+                            collection_title=collection_title,
+                            collection_kind=kind,
+                            total_tracks=total,
+                        )
+                    if _cancelled:
+                        raise KeyboardInterrupt
+                    target_file = target_dir / f"{stem}{staged_file.suffix.lower()}"
+                    os.replace(staged_file, target_file)
+                    final_path = target_file
         except KeyboardInterrupt:
-            cleanup_sidecars(target_dir, stem, include_parts=True)
             emit(
                 "cancelled",
                 downloaded=downloaded,
                 skipped=skipped,
                 failed=failed,
                 total=total,
+                totalBytes=total_bytes,
                 targetDir=str(target_dir),
                 lastFile=last_file,
             )
             return 130
+        except OSError as io_exc:
+            err_detail = sanitize_error(io_exc)
+            err_reason = classify_error(err_detail)
         except Exception as retry_exc:
             err_detail = sanitize_error(retry_exc)
             err_reason = classify_error(err_detail)
 
-        cleanup_sidecars(target_dir, stem, include_parts=False)
-
-        if file_path is None:
-            file_path = find_existing_file(target_dir, stem, prefs)
-
-        if file_path is not None and file_path.is_file() and file_path.stat().st_size > 0:
-            if prefs["embedMetadata"]:
-                apply_tags(
-                    file_path,
-                    track,
-                    collection_title=collection_title,
-                    collection_kind=kind,
-                    total_tracks=total,
-                )
-            file_bytes = file_path.stat().st_size
+        if final_path is not None and final_path.is_file() and final_path.stat().st_size > 0:
+            file_bytes = final_path.stat().st_size
             total_bytes += file_bytes
             downloaded += 1
-            last_file = str(file_path)
-            m3u_entries.append((file_path, track))
-            emit("trackDone", index=idx, total=total, title=title, path=str(file_path), bytes=file_bytes, skipped=False)
+            last_file = str(final_path)
+            m3u_entries.append((final_path, track))
+            emit("trackDone", index=idx, total=total, title=title, path=str(final_path), bytes=file_bytes, skipped=False)
         else:
-            cleanup_sidecars(target_dir, stem, include_parts=True)
             if err_reason == "no_space":
                 failed += total - idx
                 emit("trackError", index=idx, total=total, title=title, videoId=vid, reason=err_reason, detail=err_detail)

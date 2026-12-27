@@ -107,7 +107,7 @@ MusicPage {
     }
 
     function formatSummary(): string {
-        if (root.loading) return Translation.tr("Scanning %1…").arg(root.currentDir);
+        if (root.loading) return Translation.tr("Scanning…");
         if (root.loadFailed) return Translation.tr("Could not read %1").arg(root.currentDir);
         const parts = [];
         if (root.folders.length > 0) {
@@ -192,11 +192,22 @@ MusicPage {
         return rows;
     }
 
+    property real _lastOriginY: 0
+    property bool _didInitialReset: false
+    onOriginYChanged: {
+        if (root.pendingY <= 0 && root.contentY <= root._lastOriginY + 2)
+            root.positionViewAtBeginning();
+        root._lastOriginY = root.originY;
+    }
+
     listRows: root.combinedRows
     rowsKey: root.subfolder
     spacing: MusicStyle.listRowGap
 
-    Component.onCompleted: root.reload()
+    Component.onCompleted: {
+        root._lastOriginY = root.originY;
+        root.reload();
+    }
 
     Connections {
         target: MusicDownloads
@@ -237,6 +248,13 @@ MusicPage {
                 root.totalBytes = Number(parsed.totalBytes || 0);
                 root.hydratedByName = ({});
                 root._hydrateAudioFiles(listProc.targetSeq, fileList);
+                if (!root._didInitialReset) {
+                    root._didInitialReset = true;
+                    Qt.callLater(() => {
+                        if (root.pendingY <= 0 && root.contentY <= root._lastOriginY + 2)
+                            root.positionViewAtBeginning();
+                    });
+                }
             } catch (_) {
                 root.loadFailed = true;
             }
@@ -463,88 +481,10 @@ MusicPage {
             }
         }
 
-        // Active download progress banner
-        Rectangle {
+        MusicDownloadActiveCard {
             width: parent.width
-            visible: MusicDownloads.activeCount > 0
-            radius: MusicStyle.bannerRadius
-            color: MusicStyle.colLayer1
-            implicitHeight: bannerCol.implicitHeight + MusicStyle.gap * 2
-
-            ColumnLayout {
-                id: bannerCol
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.margins: MusicStyle.gapLarge
-                spacing: MusicStyle.gapSmall
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: MusicStyle.gap
-                    MusicIcon {
-                        symbol: "downloading"
-                        size: MusicStyle.iconMedium
-                        color: MusicStyle.colPrimary
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
-                        MusicText {
-                            Layout.fillWidth: true
-                            text: MusicDownloads.currentTrackTitle || Translation.tr("Downloading…")
-                            textFormat: Text.PlainText
-                            elide: Text.ElideRight
-                            color: MusicStyle.colOnSurface
-                            font.pixelSize: MusicStyle.textLabelSize
-                            font.weight: MusicStyle.textSectionWeight
-                        }
-                        MusicText {
-                            Layout.fillWidth: true
-                            text: {
-                                const parts = [];
-                                if (MusicDownloads.totalTracks > 1)
-                                    parts.push(Translation.tr("Track %1 of %2").arg(MusicDownloads.currentIndex + 1).arg(MusicDownloads.totalTracks));
-                                parts.push(Math.round(MusicDownloads.trackPercent) + "%");
-                                if (MusicDownloads.queuedCount > 0)
-                                    parts.push(Translation.tr("%1 queued").arg(MusicDownloads.queuedCount));
-                                return parts.join(" · ");
-                            }
-                            color: MusicStyle.colSubtext
-                            font.pixelSize: MusicStyle.textSmallSize
-                        }
-                    }
-                    MusicButton {
-                        kind: "tonal"
-                        symbol: "cancel"
-                        label: Translation.tr("Cancel")
-                        onClicked: MusicDownloads.cancel()
-                    }
-                    MusicButton {
-                        kind: "filled"
-                        symbol: "download_for_offline"
-                        label: Translation.tr("View")
-                        onClicked: MusicDownloads.openPanel()
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 6
-                    radius: 3
-                    color: MusicStyle.colSurfaceHighest
-                    Rectangle {
-                        height: parent.height
-                        width: Math.max(0, Math.min(1, MusicDownloads.trackPercent / 100)) * parent.width
-                        radius: 3
-                        color: MusicStyle.colPrimary
-                        Behavior on width {
-                            enabled: MusicStyle.animate
-                            NumberAnimation { duration: MusicStyle.motionFast.duration }
-                        }
-                    }
-                }
-            }
+            showQueue: false
+            showViewButton: true
         }
 
         Item { width: 1; height: MusicStyle.gapSmall }

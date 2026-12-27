@@ -24,12 +24,14 @@ MANIFEST_PATH = EXT_ROOT / "extension.json"
 
 COPIED_FILES = [
     ("integrations/music/MusicDownloads.qml", "apps/music/MusicDownloads.qml", False),
+    ("integrations/music/DownloadOptionsForm.qml", "apps/music/blocks/DownloadOptionsForm.qml", False),
+    ("integrations/music/MusicDownloadActiveCard.qml", "apps/music/blocks/MusicDownloadActiveCard.qml", False),
     ("integrations/music/MusicDownloadDialog.qml", "apps/music/overlays/MusicDownloadDialog.qml", False),
-    ("integrations/music/MusicDownloadsDialog.qml", "apps/music/overlays/MusicDownloadsDialog.qml", False),
     ("integrations/music/DownloadsPage.qml", "apps/music/pages/DownloadsPage.qml", False),
     ("integrations/music/DownloadsPrefsPane.qml", "apps/music/pages/DownloadsPrefsPane.qml", False),
     ("integrations/music/HistoryPage.qml", "apps/music/pages/HistoryPage.qml", False),
     ("scripts/download_music.py", "scripts/ytmusic/download_music.py", True),
+    ("scripts/download_options.json", "scripts/ytmusic/download_options.json", False),
     ("scripts/disk_space.py", "scripts/ytmusic/disk_space.py", True),
     ("scripts/list_downloads.py", "scripts/ytmusic/list_downloads.py", True),
 ]
@@ -39,12 +41,28 @@ COPIED_FILES = [
 # idempotent when replacement_new is already present, and removal reverses cleanly.
 PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
     (
+        "apps/modules/common/Config.qml",
+        [
+            (
+                '        "appearance", "interactions", "language", "time", "apps", "appIcons.music", "appIcons.video", "appIcons.gallery", "userProfile",\n',
+                '        "appearance", "interactions", "language", "time", "apps", "appIcons.music", "appIcons.video", "appIcons.gallery", "userProfile",\n'
+                '        "mediaDownloader.proxy", "mediaDownloader.rateLimit", "mediaDownloader.extraArgs", // read-only: ii Music reuses shell yt-dlp network settings\n',
+            ),
+        ],
+    ),
+    (
         "apps/music/qmldir",
         [
             (
                 "singleton MusicCatalogIndex 1.0 MusicCatalogIndex.qml\n",
                 "singleton MusicCatalogIndex 1.0 MusicCatalogIndex.qml\n"
                 "singleton MusicDownloads 1.0 MusicDownloads.qml\n",
+            ),
+            (
+                "MusicGenreTile 1.0 blocks/MusicGenreTile.qml\n",
+                "MusicGenreTile 1.0 blocks/MusicGenreTile.qml\n"
+                "DownloadOptionsForm 1.0 blocks/DownloadOptionsForm.qml\n"
+                "MusicDownloadActiveCard 1.0 blocks/MusicDownloadActiveCard.qml\n",
             ),
             (
                 "LikedPage 1.0 pages/LikedPage.qml\n",
@@ -56,8 +74,7 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
             (
                 "MusicDialog 1.0 overlays/MusicDialog.qml\n",
                 "MusicDialog 1.0 overlays/MusicDialog.qml\n"
-                "MusicDownloadDialog 1.0 overlays/MusicDownloadDialog.qml\n"
-                "MusicDownloadsDialog 1.0 overlays/MusicDownloadsDialog.qml\n",
+                "MusicDownloadDialog 1.0 overlays/MusicDownloadDialog.qml\n",
             ),
         ],
     ),
@@ -187,14 +204,6 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
                 "            function onSetupTracksReady(tracks, failed) {\n"
                 "                downloadDialog.setTracks(tracks, failed);\n"
                 "            }\n"
-                "        }\n"
-                "    }\n"
-                "\n"
-                "    MusicDownloadsDialog {\n"
-                "        id: downloadsDialog\n"
-                "        Connections {\n"
-                "            target: MusicDownloads\n"
-                "            function onPanelRequested() { downloadsDialog.show(); }\n"
                 "        }\n"
                 "    }\n",
             ),
@@ -462,15 +471,26 @@ PATCHES: list[tuple[str, list[tuple[str, str]]]] = [
         "apps/music/MusicStore.qml",
         [
             (
-                "    function shutdown(): void {\n"
-                "        release();\n"
-                "        backend.shutdown();\n"
-                "    }\n",
-                "    function shutdown(): void {\n"
-                "        release();\n"
+                "        MusicStats.shutdown();\n"
+                "        if (saveTimer.running) flush();\n",
+                "        MusicStats.shutdown();\n"
                 "        MusicDownloads.shutdown();\n"
-                "        backend.shutdown();\n"
-                "    }\n",
+                "        if (saveTimer.running) flush();\n",
+            ),
+        ],
+    ),
+    (
+        "apps/music/MusicSwap.qml",
+        [
+            (
+                "    function leave(extra, fallback): void {\n"
+                "        if (root.leaving) return;\n",
+                "    function leave(extra, fallback): void {\n"
+                "        if (root.leaving) return;\n"
+                "        if (MusicDownloads.busy || MusicDownloads.queuedCount > 0) {\n"
+                "            if (fallback) fallback();\n"
+                "            return;\n"
+                "        }\n",
             ),
         ],
     ),
